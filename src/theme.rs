@@ -74,14 +74,17 @@ fn cdf(x: f32) -> f32 {
 fn ring_alpha(distance: f32, width: f32, sigma: f32) -> f32 {
     (cdf((width - distance) / sigma) - cdf(-distance / sigma)).clamp(0., 1.)
 }
+pub(super) const SHELL_RADIUS: u8 = 24;
+
 fn contour(size: Vec2, distance: f32) -> Vec<Pos2> {
-    let radius = 8. + distance;
+    let r = f32::from(SHELL_RADIUS);
+    let radius = r + distance;
     let mut points = Vec::new();
     let centers = [
-        pos2(size.x - 8., 8.),
-        pos2(size.x - 8., size.y - 8.),
-        pos2(8., size.y - 8.),
-        pos2(8., 8.),
+        pos2(size.x - r, r),
+        pos2(size.x - r, size.y - r),
+        pos2(r, size.y - r),
+        pos2(r, r),
     ];
     for (corner, center) in centers.iter().enumerate() {
         let start = -std::f32::consts::FRAC_PI_2 + corner as f32 * std::f32::consts::FRAC_PI_2;
@@ -378,9 +381,10 @@ mod tests {
         let size = vec2(812., 84.);
         let mut glow = Glow::default();
         glow.rebuild(size);
+        let r = f32::from(SHELL_RADIUS);
         let inner = Rect::from_min_max(
-            pos2(MARGIN + 8., MARGIN),
-            pos2(MARGIN + size.x - 8., MARGIN + size.y),
+            pos2(MARGIN + r, MARGIN),
+            pos2(MARGIN + size.x - r, MARGIN + size.y),
         );
         let inner = inner.shrink(0.001);
         for points in glow.contours.iter() {

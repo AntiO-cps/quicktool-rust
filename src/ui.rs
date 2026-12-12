@@ -1267,6 +1267,9 @@ impl QuickTool {
         self.toast = Some((s.into(), Instant::now()));
     }
     fn icon(&self, ui: &mut Ui, key: &str, size: f32) {
+        self.result_icon(ui, key, size, false);
+    }
+    fn result_icon(&self, ui: &mut Ui, key: &str, size: f32, selected: bool) {
         if let Some(t) = self.icons.get(key).or_else(|| {
             if key == "mdi:wrench-outline" {
                 self.icons.get("mdi:tools")
@@ -1274,17 +1277,25 @@ impl QuickTool {
                 None
             }
         }) {
-            ui.add(Image::new(t).fit_to_exact_size(vec2(size, size)).tint(
-                if ui.visuals().dark_mode {
-                    Color32::from_gray(168)
-                } else {
-                    Color32::from_gray(77)
-                },
-            ));
+            ui.add(
+                Image::new(t)
+                    .fit_to_exact_size(vec2(size, size))
+                    .tint(if selected {
+                        Color32::WHITE
+                    } else if ui.visuals().dark_mode {
+                        Color32::from_gray(168)
+                    } else {
+                        Color32::from_gray(77)
+                    }),
+            );
         } else {
             let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
             let p = ui.painter();
-            let color = ui.visuals().weak_text_color();
+            let color = if selected {
+                Color32::WHITE
+            } else {
+                ui.visuals().weak_text_color()
+            };
             let stroke = Stroke::new(1.4, color);
             match key {
                 "mdi:view-grid-outline" => {
@@ -1338,24 +1349,29 @@ impl QuickTool {
     }
     fn icon_button(&self, ui: &mut Ui, key: &str, label: &str, active: bool) -> Response {
         let button = if let Some(t) = self.icons.get(key) {
-            Button::image(Image::new(t).fit_to_exact_size(vec2(19., 19.)).tint(
-                if ui.visuals().dark_mode {
-                    Color32::from_rgb(165, 173, 189)
-                } else {
-                    Color32::from_rgb(91, 102, 122)
-                },
-            ))
+            Button::image(
+                Image::new(t)
+                    .fit_to_exact_size(vec2(19., 19.))
+                    .tint(if active {
+                        accent_color(ui)
+                    } else if ui.visuals().dark_mode {
+                        Color32::from_rgb(165, 173, 189)
+                    } else {
+                        Color32::from_rgb(91, 102, 122)
+                    }),
+            )
         } else {
             Button::new(label)
         };
         ui.add(
             button
                 .min_size(vec2(42., 42.))
-                .corner_radius(12)
+                .corner_radius(21)
+                .stroke(Stroke::NONE)
                 .fill(if active {
-                    Color32::from_rgba_unmultiplied(155, 188, 255, 35)
+                    selected_surface(ui)
                 } else {
-                    Color32::TRANSPARENT
+                    surface(ui, 0.06)
                 }),
         )
         .native_tooltip(label)
@@ -3729,22 +3745,8 @@ impl QuickTool {
         ui.spacing_mut().item_spacing.x = 8.;
         ui.horizontal(|ui| {
             let width = (ui.available_width() - 150.).max(100.);
-            let search_frame = Frame::new()
-                .fill(if ui.visuals().dark_mode {
-                    Color32::from_rgb(23, 27, 37)
-                } else {
-                    Color32::from_rgb(249, 250, 254)
-                })
-                .stroke(Stroke::new(
-                    1.,
-                    if ui.visuals().dark_mode {
-                        Color32::from_rgb(49, 59, 80)
-                    } else {
-                        Color32::from_rgb(188, 202, 231)
-                    },
-                ))
-                .corner_radius(14)
-                .inner_margin(Margin::symmetric(13, 8))
+            Frame::new()
+                .inner_margin(Margin::symmetric(14, 9))
                 .show(ui, |ui| {
                     ui.set_width(width - 28.);
                     ui.set_min_height(32.);
@@ -3831,7 +3833,7 @@ impl QuickTool {
                                 Align2::LEFT_TOP,
                                 suffix,
                                 FontId::proportional(16.),
-                                Color32::from_white_alpha(65),
+                                weak_color(ui),
                             );
                         }
                         if date && self.date_button(ui).clicked() {
@@ -3875,21 +3877,6 @@ impl QuickTool {
                         self.search_context(ui, &r, ctx);
                     });
                 });
-            if ctx.memory(|memory| memory.has_focus(Id::new("quicktool-search"))) {
-                ui.painter().rect_stroke(
-                    search_frame.response.rect.expand(2.),
-                    CornerRadius::same(16),
-                    Stroke::new(
-                        3.,
-                        if ui.visuals().dark_mode {
-                            Color32::from_rgb(28, 33, 46)
-                        } else {
-                            Color32::from_rgb(229, 235, 248)
-                        },
-                    ),
-                    StrokeKind::Outside,
-                );
-            }
             if self
                 .icon_button(
                     ui,
@@ -4096,9 +4083,9 @@ impl QuickTool {
         if self.frames == 8 && std::env::args().any(|a| a == "--layout-debug") {
             eprintln!("layout tabs={tabs_rect:?} context={context_rect:?} body={body_top}");
         }
-        ui.visuals_mut().widgets.inactive.bg_fill = Color32::from_rgb(54, 57, 66);
-        ui.visuals_mut().widgets.hovered.bg_fill = Color32::from_rgb(69, 73, 84);
-        ui.visuals_mut().widgets.active.bg_fill = Color32::from_rgb(85, 91, 105);
+        ui.visuals_mut().widgets.inactive.bg_fill = surface(ui, 0.16);
+        ui.visuals_mut().widgets.hovered.bg_fill = surface(ui, 0.25);
+        ui.visuals_mut().widgets.active.bg_fill = surface(ui, 0.35);
         // The original results scrollbar has a transparent track.
         ui.visuals_mut().extreme_bg_color = Color32::TRANSPARENT;
         let output = ScrollArea::vertical()
@@ -4200,31 +4187,23 @@ impl QuickTool {
                     let command = tools::commands().iter().find(|c| c.id == row.tool);
                     let r = Frame::new()
                         .fill(if selected {
-                            selected_surface(ui)
+                            Color32::from_rgb(0, 104, 209)
                         } else {
                             Color32::TRANSPARENT
                         })
-                        .stroke(Stroke::new(
-                            1.,
-                            if selected {
-                                if ui.visuals().dark_mode {
-                                    Color32::from_rgb(48, 53, 76)
-                                } else {
-                                    Color32::from_rgb(196, 211, 239)
-                                }
-                            } else {
-                                Color32::TRANSPARENT
-                            },
-                        ))
-                        .corner_radius(13)
-                        .inner_margin(Margin::symmetric(11, 8))
+                        .corner_radius(12)
+                        .inner_margin(Margin::symmetric(12, 9))
                         .show(ui, |ui| {
                             ui.set_min_height(44.);
                             ui.add_space(4.);
                             ui.set_width(ui.available_width());
                             ui.horizontal(|ui| {
                                 Frame::new()
-                                    .fill(surface(ui, if selected { 0.07 } else { 0.05 }))
+                                    .fill(if selected {
+                                        Color32::from_rgb(42, 132, 222)
+                                    } else {
+                                        surface(ui, 0.045)
+                                    })
                                     .corner_radius(10)
                                     .inner_margin(3)
                                     .show(ui, |ui| {
@@ -4270,19 +4249,7 @@ impl QuickTool {
                                             let icon = command
                                                 .map(|c| c.icon.as_str())
                                                 .unwrap_or("mdi:information-outline");
-                                            if selected {
-                                                if let Some(texture) = self.icons.get(icon) {
-                                                    ui.add(
-                                                        Image::new(texture)
-                                                            .fit_to_exact_size(vec2(18., 18.))
-                                                            .tint(Color32::from_rgb(155, 164, 255)),
-                                                    );
-                                                } else {
-                                                    self.icon(ui, icon, 18.);
-                                                }
-                                            } else {
-                                                self.icon(ui, icon, 18.);
-                                            }
+                                            self.result_icon(ui, icon, 18., selected);
                                         }
                                     });
                                 ui.add_space(4.);
@@ -4323,21 +4290,25 @@ impl QuickTool {
                                             }
                                         }
                                         ui.add(
-                                            Label::new(if action {
+                                            Label::new(
                                                 RichText::new(&primary)
-                                                    .font(FontId::new(
-                                                        14.5,
-                                                        FontFamily::Name("UiStrong".into()),
-                                                    ))
-                                                    .strong()
-                                            } else {
-                                                RichText::new(&primary)
-                                                    .font(FontId::new(
-                                                        14.,
-                                                        FontFamily::Name("MonoResult".into()),
-                                                    ))
-                                                    .strong()
-                                            })
+                                                    .font(if action {
+                                                        FontId::new(
+                                                            14.5,
+                                                            FontFamily::Name("UiStrong".into()),
+                                                        )
+                                                    } else {
+                                                        FontId::new(
+                                                            14.,
+                                                            FontFamily::Name("MonoResult".into()),
+                                                        )
+                                                    })
+                                                    .color(if selected {
+                                                        Color32::WHITE
+                                                    } else {
+                                                        setting_text(ui)
+                                                    }),
+                                            )
                                             .truncate(),
                                         );
                                     });
@@ -4384,25 +4355,28 @@ impl QuickTool {
                                     } else {
                                         row.item.title.clone()
                                     };
+                                    let secondary = match command {
+                                        Some(c) if !secondary.is_empty() && secondary != c.name => {
+                                            format!("{secondary} · {}", c.name)
+                                        }
+                                        Some(c) if secondary.is_empty() => c.name.clone(),
+                                        _ => secondary,
+                                    };
                                     ui.add(
                                         Label::new(
-                                            RichText::new(clip_text(
-                                                &format!(
-                                                    "{}{}{}",
-                                                    secondary,
-                                                    if command.is_some() { " · " } else { "" },
-                                                    command.map(|c| c.name.as_str()).unwrap_or("")
-                                                ),
-                                                110,
-                                            ))
-                                            .size(11.)
-                                            .color(weak_color(ui)),
+                                            RichText::new(clip_text(&secondary, 110))
+                                                .size(12.)
+                                                .color(if selected {
+                                                    Color32::from_rgb(228, 241, 255)
+                                                } else {
+                                                    setting_text_2(ui)
+                                                }),
                                         )
                                         .truncate(),
                                     );
                                 });
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    self.icon(
+                                    self.result_icon(
                                         ui,
                                         if row.command {
                                             "mdi:chevron-right"
@@ -4414,6 +4388,7 @@ impl QuickTool {
                                             "mdi:content-copy"
                                         },
                                         16.,
+                                        selected,
                                     );
                                 });
                             });
@@ -5855,7 +5830,8 @@ impl eframe::App for QuickTool {
                                     handle.hwnd.get(),
                                     !light,
                                     0,
-                                    (8. * ctx.pixels_per_point()).round() as i32,
+                                    (f32::from(glow::SHELL_RADIUS) * ctx.pixels_per_point()).round()
+                                        as i32,
                                 )
                                 .is_ok()
                             {
@@ -5891,7 +5867,11 @@ impl eframe::App for QuickTool {
         } else {
             Color32::from_rgb(245, 247, 251)
         });
-        visuals.selection.bg_fill = Color32::from_rgb(45, 59, 87);
+        visuals.selection.bg_fill = if light {
+            Color32::from_rgb(175, 215, 255)
+        } else {
+            Color32::from_rgb(31, 78, 138)
+        };
         visuals.widgets.inactive.corner_radius = CornerRadius::same(4);
         visuals.window_shadow = Shadow::NONE;
         visuals.widgets.noninteractive.bg_stroke = Stroke::new(
@@ -6007,7 +5987,7 @@ impl eframe::App for QuickTool {
                     !light,
                     blur as f32,
                     0,
-                    8. * ctx.pixels_per_point(),
+                    f32::from(glow::SHELL_RADIUS) * ctx.pixels_per_point(),
                     Some((self.motion.visual * ctx.pixels_per_point()).round() as i32),
                 )
                 .err()
@@ -6031,14 +6011,10 @@ impl eframe::App for QuickTool {
         });
         let shell_frame = Frame::new()
             .fill(bg)
-            .corner_radius(8)
+            .corner_radius(glow::SHELL_RADIUS)
             .stroke(Stroke::new(
                 1.,
-                if light {
-                    Color32::from_rgb(201, 210, 225)
-                } else {
-                    Color32::from_rgb(45, 51, 65)
-                },
+                Color32::from_white_alpha(if light { 200 } else { 65 }),
             ))
             .inner_margin(if self.panel == Panel::None {
                 Margin {
@@ -6082,7 +6058,9 @@ impl eframe::App for QuickTool {
             }
             if expanded {
                 if self.panel == Panel::None {
-                    ui.add_space(12.);
+                    ui.add_space(6.);
+                    draw_bottom_line(ui, true, border_color(ui));
+                    ui.add_space(6.);
                 }
                 match self.panel {
                     Panel::None => {
