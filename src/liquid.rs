@@ -26,6 +26,31 @@ pub fn shadow(dark: bool, large: bool) -> epaint::Shadow {
         color: Color32::from_black_alpha(if dark { 68 } else { 37 }),
     }
 }
+// Logical pixels shared by layout and native viewport sizing.
+pub const GAP: f32 = 8.;
+pub const PAD: f32 = 14.;
+pub const POPUP_GAP: f32 = 12.;
+pub const ICON_SIZE: f32 = 34.;
+
+/// Paint the lens before the glyph. An icon has no separate interaction target.
+pub fn icon_tile(ui: &Ui, rect: Rect, selected: bool) {
+    let r = rect.size().min_elem() * 0.31;
+    let kind = if selected {
+        Kind::Selected
+    } else {
+        Kind::Button
+    };
+    let p = ui.painter();
+    p.add(shape(p, rect, r, kind, ui.visuals().dark_mode, None));
+}
+
+/// Reserve the final tile even while shell thumbnails are still loading.
+pub fn icon_slot(ui: &mut Ui, size: Vec2, selected: bool) -> Rect {
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    icon_tile(ui, rect, selected);
+    rect
+}
+
 pub fn dialog(style: &Style) -> Frame {
     let dark = style.visuals.dark_mode;
     Frame::window(style)
@@ -36,7 +61,7 @@ pub fn dialog(style: &Style) -> Frame {
             tint([255; 3], if dark { 0.28 } else { 0.8 }),
         ))
         .shadow(shadow(dark, true))
-        .inner_margin(12)
+        .inner_margin(PAD)
 }
 fn panel_color(dark: bool) -> Color32 {
     if dark {
@@ -183,11 +208,14 @@ pub fn dialog_edge(ctx: &Context, response: &Response) {
 }
 
 pub fn outline(ui: &Ui, response: &Response) {
+    rounded_outline(ui, response, 5.);
+}
+pub fn rounded_outline(ui: &Ui, response: &Response, radius: f32) {
     let p = ui.painter();
     p.add(edge(
         p,
         response.rect,
-        5.,
+        radius,
         ui.visuals().dark_mode,
         vec2(-0.52, -0.85),
         0.85,
@@ -327,7 +355,10 @@ pub fn widget(button: Button<'_>, kind: Kind) -> impl Widget + '_ {
     }
 }
 pub fn button(ui: &mut Ui, text: impl Into<WidgetText>) -> Response {
-    ui.add(widget(Button::new(text), Kind::Button))
+    ui.add(widget(
+        Button::new(text).min_size(vec2(56., 32.)),
+        Kind::Button,
+    ))
 }
 
 // Each detached egui viewport needs its own native backdrop. Store ownership

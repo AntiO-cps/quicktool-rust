@@ -46,7 +46,10 @@ pub(super) fn show(
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 if let Some(texture) = app.icons.get(&key) {
-                    ui.add(Image::new(texture).fit_to_exact_size(vec2(68., 46.)));
+                    let tile = liquid::icon_slot(ui, vec2(76., 54.), false);
+                    Image::new(texture)
+                        .corner_radius(6)
+                        .paint_at(ui, tile.shrink(4.));
                 }
                 ui.add_space(6.);
                 ui.vertical(|ui| {
@@ -148,7 +151,7 @@ pub(super) fn show(
                     app.message("已复制");
                 }
             }
-            ui.add_space(1.);
+            ui.add_space(liquid::GAP);
             ui.horizontal(|ui| {
                 for (kind, label, icon) in [
                     ("svg", "复制 SVG", "mdi:content-copy"),

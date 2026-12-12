@@ -458,13 +458,6 @@ fn field_bg(ui: &Ui) -> Color32 {
         glow::tint([255, 255, 255], 0.44)
     }
 }
-fn surface_soft_bg(ui: &Ui) -> Color32 {
-    if ui.visuals().dark_mode {
-        glow::tint([235, 243, 255], 0.11)
-    } else {
-        glow::tint([30, 42, 64], 0.07)
-    }
-}
 fn setting_title(text: impl Into<String>, size: f32) -> RichText {
     RichText::new(text).font(FontId::new(size, FontFamily::Name("UiSetting".into())))
 }
@@ -502,33 +495,32 @@ fn accent_checkbox(ui: &mut Ui, checked: &mut bool) -> Response {
     }
     response
 }
-fn soft_button(ui: &mut Ui, label: &str) -> Response {
-    let font = FontId::new(11., FontFamily::Proportional);
-    let color = setting_text_2(ui);
+fn action_button(ui: &mut Ui, label: &str, primary: bool) -> Response {
+    let color = if primary {
+        Color32::WHITE
+    } else {
+        setting_text_2(ui)
+    };
+    let font = FontId::proportional(12.);
     let galley = ui.painter().layout_no_wrap(label.into(), font, color);
-    let size = vec2(galley.size().x + 20., 34.);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    liquid::control(ui, &response, rect, 17., Kind::Button);
-    ui.painter().galley(
-        rect.left_top() + vec2(10., (rect.height() - galley.size().y) / 2.),
-        galley,
-        color,
+    let width = (galley.size().x + 2. * liquid::PAD).max(64.);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 34.), Sense::click());
+    liquid::control(
+        ui,
+        &response,
+        rect,
+        17.,
+        if primary { Kind::Accent } else { Kind::Button },
     );
+    ui.painter()
+        .galley(rect.center() - galley.size() * 0.5, galley, color);
     response
 }
+fn soft_button(ui: &mut Ui, label: &str) -> Response {
+    action_button(ui, label, false)
+}
 fn primary_button(ui: &mut Ui, label: &str) -> Response {
-    let text_color = Color32::WHITE;
-    let font = FontId::new(11.5, FontFamily::Proportional);
-    let galley = ui.painter().layout_no_wrap(label.into(), font, text_color);
-    let size = vec2(galley.size().x + 28., 34.);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    liquid::control(ui, &response, rect, 17., Kind::Accent);
-    ui.painter().galley(
-        rect.left_top() + vec2(14., (rect.height() - galley.size().y) / 2.),
-        galley,
-        text_color,
-    );
-    response
+    action_button(ui, label, true)
 }
 fn country_candidates(query: &str) -> Vec<Value> {
     quicktool_rust::countries::card_matches(query)
@@ -1267,7 +1259,17 @@ impl QuickTool {
         self.toast = Some((s.into(), Instant::now()));
     }
     fn icon(&self, ui: &mut Ui, key: &str, size: f32) {
-        self.result_icon(ui, key, size, false);
+        let tile = liquid::icon_slot(
+            ui,
+            Vec2::splat(size + if size <= 14. { 8. } else { 12. }),
+            false,
+        );
+        let mut slot = ui.new_child(
+            UiBuilder::new()
+                .max_rect(tile)
+                .layout(Layout::centered_and_justified(Direction::TopDown)),
+        );
+        self.result_icon(&mut slot, key, size, false);
     }
     fn result_icon(&self, ui: &mut Ui, key: &str, size: f32, selected: bool) {
         if let Some(t) = self.icons.get(key).or_else(|| {
@@ -1397,14 +1399,7 @@ impl QuickTool {
         ui.add_space(12.);
         ui.horizontal(|ui| {
             ui.add_space(12.);
-            let (rect, _) = ui.allocate_exact_size(vec2(34., 34.), Sense::hover());
-            ui.painter().rect(
-                rect,
-                CornerRadius::same(10),
-                surface_soft_bg(ui),
-                Stroke::NONE,
-                StrokeKind::Inside,
-            );
+            let rect = liquid::icon_slot(ui, Vec2::splat(liquid::ICON_SIZE), false);
             if let Some(texture) = self.icons.get(icon) {
                 ui.painter().image(
                     texture.id(),
@@ -3681,11 +3676,10 @@ impl QuickTool {
                     ui.spacing_mut().item_spacing.x = 5.;
                     ui.set_min_height(22.);
                     if let Some(texture) = icon.and_then(|icon| self.icons.get(icon)) {
-                        ui.add(
-                            Image::new(texture)
-                                .fit_to_exact_size(vec2(14., 14.))
-                                .tint(ACCENT),
-                        );
+                        let tile = liquid::icon_slot(ui, Vec2::splat(22.), false);
+                        Image::new(texture)
+                            .tint(ACCENT)
+                            .paint_at(ui, tile.shrink(4.));
                     }
                     ui.label(
                         RichText::new(label)
@@ -3763,7 +3757,11 @@ impl QuickTool {
                                 .show(ui, |ui| {
                                     ui.horizontal(|ui| {
                                         if let Some(texture) = self.icons.get("input-attachment") {
-                                            ui.add(Image::new(texture).max_size(vec2(22., 22.)));
+                                            let tile =
+                                                liquid::icon_slot(ui, Vec2::splat(26.), false);
+                                            Image::new(texture)
+                                                .corner_radius(4)
+                                                .paint_at(ui, tile.shrink(4.));
                                         }
                                         ui.add(
                                             Label::new(RichText::new(name).size(10.)).truncate(),
@@ -3911,8 +3909,8 @@ impl QuickTool {
         .enumerate()
         {
             let rect = Rect::from_min_size(
-                tabs_rect.min + vec2(6. + i as f32 * 69., 1.),
-                vec2(64., 30.),
+                tabs_rect.min + vec2(6. + i as f32 * (76. + liquid::GAP), 3.),
+                vec2(76., 30.),
             );
             let response = ui.interact(rect, ui.id().with(("tab", i)), Sense::click());
             liquid::control(
@@ -3932,15 +3930,18 @@ impl QuickTool {
                 weak_color(ui)
             };
             if let Some(texture) = self.icons.get(icon) {
+                let tile =
+                    Rect::from_center_size(rect.left_center() + vec2(17., 0.), Vec2::splat(21.));
+                liquid::icon_tile(ui, tile, false);
                 ui.painter().image(
                     texture.id(),
-                    Rect::from_min_size(rect.min + vec2(10., 7.5), vec2(15., 15.)),
+                    Rect::from_center_size(tile.center(), Vec2::splat(14.)),
                     Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
                     tint,
                 );
             }
             ui.painter().text(
-                rect.left_center() + vec2(31., 0.),
+                rect.left_center() + vec2(35., 0.),
                 Align2::LEFT_CENTER,
                 label,
                 FontId::new(11., FontFamily::Name("UiMedium".into())),
@@ -4119,7 +4120,7 @@ impl QuickTool {
                 {
                     ui.add_space(9.);
                     ui.allocate_ui_with_layout(
-                        vec2(ui.available_width(), 28.),
+                        vec2(ui.available_width(), 36.),
                         Layout::left_to_right(Align::Center),
                         |ui| {
                             ui.add_space(12.);
@@ -4145,6 +4146,7 @@ impl QuickTool {
                     {
                         ui.add_space(11.);
                         ui.horizontal(|ui| {
+                            ui.add_space(12.);
                             let launch = self.row_is_launch(&self.rows[index]);
                             self.icon(
                                 ui,
@@ -4153,7 +4155,7 @@ impl QuickTool {
                                 } else {
                                     "mdi:wrench-outline"
                                 },
-                                12.,
+                                14.,
                             );
                             ui.label(
                                 RichText::new(if launch { "运行" } else { "工具" })
@@ -4193,60 +4195,38 @@ impl QuickTool {
                             ui.add_space(4.);
                             ui.set_width(ui.available_width());
                             ui.horizontal(|ui| {
-                                Frame::new()
-                                    .fill(if selected {
-                                        Color32::from_rgb(42, 132, 222)
-                                    } else {
-                                        surface_soft_bg(ui)
-                                    })
-                                    .corner_radius(10)
-                                    .inner_margin(3)
-                                    .show(ui, |ui| {
-                                        // Match the original fixed 34px icon container. Native
-                                        // icons arrive asynchronously and must not resize a row.
-                                        ui.set_min_size(vec2(28., 28.));
-                                        ui.set_max_size(vec2(28., 28.));
-                                        let mut icon_slot = ui.new_child(
-                                            UiBuilder::new()
-                                                .max_rect(Rect::from_min_size(
-                                                    ui.cursor().min,
-                                                    vec2(28., 28.),
-                                                ))
-                                                .layout(Layout::centered_and_justified(
-                                                    Direction::TopDown,
-                                                )),
-                                        );
-                                        let ui = &mut icon_slot;
-                                        if let Some(texture) =
-                                            shell_target(row).and_then(|target| {
-                                                self.icons.get(&format!("shell:{target}"))
-                                            })
-                                        {
-                                            ui.add(Image::new(texture).max_size(vec2(28., 28.)));
-                                        } else if row.tool == "base64"
-                                            && row.item.title.starts_with("Base64 → ")
-                                        {
-                                            if let Some(texture) = self.icons.get("decoded-image") {
-                                                ui.add(
-                                                    Image::new(texture).max_size(vec2(28., 28.)),
-                                                );
-                                            }
-                                        } else if row.tool == "clipboard"
-                                            && row.item.title.starts_with("IMAGE")
-                                        {
-                                            if let Some(texture) = self.icons.get("clipboard-image")
-                                            {
-                                                ui.add(
-                                                    Image::new(texture).max_size(vec2(34., 34.)),
-                                                );
-                                            }
-                                        } else {
-                                            let icon = command
-                                                .map(|c| c.icon.as_str())
-                                                .unwrap_or("mdi:information-outline");
-                                            self.result_icon(ui, icon, 18., selected);
+                                let tile =
+                                    liquid::icon_slot(ui, Vec2::splat(liquid::ICON_SIZE), selected);
+                                {
+                                    let mut slot = ui.new_child(
+                                        UiBuilder::new().max_rect(tile.shrink(5.)).layout(
+                                            Layout::centered_and_justified(Direction::TopDown),
+                                        ),
+                                    );
+                                    let ui = &mut slot;
+                                    if let Some(texture) = shell_target(row).and_then(|target| {
+                                        self.icons.get(&format!("shell:{target}"))
+                                    }) {
+                                        ui.add(Image::new(texture).max_size(Vec2::splat(24.)));
+                                    } else if row.tool == "base64"
+                                        && row.item.title.starts_with("Base64 → ")
+                                    {
+                                        if let Some(texture) = self.icons.get("decoded-image") {
+                                            ui.add(Image::new(texture).max_size(Vec2::splat(24.)));
                                         }
-                                    });
+                                    } else if row.tool == "clipboard"
+                                        && row.item.title.starts_with("IMAGE")
+                                    {
+                                        if let Some(texture) = self.icons.get("clipboard-image") {
+                                            ui.add(Image::new(texture).max_size(Vec2::splat(24.)));
+                                        }
+                                    } else {
+                                        let icon = command
+                                            .map(|c| c.icon.as_str())
+                                            .unwrap_or("mdi:information-outline");
+                                        self.result_icon(ui, icon, 18., selected);
+                                    }
+                                }
                                 ui.add_space(4.);
                                 ui.vertical(|ui| {
                                     ui.set_max_width(ui.available_width() - 38.);
@@ -4595,11 +4575,11 @@ impl QuickTool {
                                             .show(ui, |ui| {
                                                 ui.set_width(width - 26.);
                                                 ui.horizontal(|ui| {
-                                                    let (icon_rect,_)=ui.allocate_exact_size(vec2(28.,28.),Sense::hover());
+                                                    let icon_rect=liquid::icon_slot(ui,Vec2::splat(liquid::ICON_SIZE),selected);
                                                     if let Some(texture)=self.icons.get(&c.icon){ui.painter().image(texture.id(),Rect::from_center_size(icon_rect.center(),vec2(20.,20.)),Rect::from_min_max(Pos2::ZERO,pos2(1.,1.)),ACCENT);}
                                                     ui.add_space(2.);
                                                     ui.vertical(|ui| {
-                                                        ui.set_max_width((width - 92.).max(100.));
+                                                        ui.set_max_width((width - 104.).max(100.));
                                                         ui.horizontal(|ui| {
                                                             ui.label(RichText::new(&c.name).font(
                                                                 FontId::new(
@@ -4806,10 +4786,11 @@ impl QuickTool {
                                     ui.allocate_exact_size(vec2(220., 40.), Sense::click());
                                 liquid::control(ui,&response,rect,15.,if self.recording_shortcut {Kind::Selected} else {Kind::Button});
                                 if let Some(texture) = self.icons.get("mdi:keyboard-outline") {
+                                    liquid::icon_tile(ui,Rect::from_center_size(rect.left_center()+vec2(20.5,0.),Vec2::splat(26.)),false);
                                     ui.painter().image(
                                         texture.id(),
                                         Rect::from_min_size(
-                                            rect.left_top() + vec2(10., 11.5),
+                                            rect.left_top() + vec2(12., 11.5),
                                             vec2(17., 17.),
                                         ),
                                         Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
@@ -4819,11 +4800,11 @@ impl QuickTool {
                                 let mut job = eframe::egui::text::LayoutJob::simple_singleline(
                                     label, FontId::monospace(11.5), setting_text(ui),
                                 );
-                                job.wrap = eframe::egui::text::TextWrapping::truncate_at_width(rect.width() - 46.);
+                                job.wrap = eframe::egui::text::TextWrapping::truncate_at_width(rect.width() - 56.);
                                 let galley = ui.painter().layout_job(job);
                                 ui.painter().galley(
                                     pos2(
-                                        rect.left() + 37.,
+                                        rect.left() + 42.,
                                         rect.center().y - galley.size().y / 2.,
                                     ),
                                     galley,
@@ -5107,7 +5088,6 @@ impl QuickTool {
             if primary_button(ui, "保存设置").clicked() && !self.recording_shortcut {
                 self.save_settings();
             }
-            ui.add_space(10.);
             if soft_button(ui, "取消").clicked() {
                 self.close_settings();
             }
@@ -5165,8 +5145,9 @@ impl QuickTool {
                             };
                             ui.add_space(10.);
                             ui.horizontal(|ui| {
-                                let (icon_rect, _) =
-                                    ui.allocate_exact_size(vec2(22., 22.), Sense::hover());
+                                let icon_rect =
+                                    liquid::icon_slot(ui, Vec2::splat(liquid::ICON_SIZE), false)
+                                        .shrink(7.);
                                 if let Some(texture) = self.icons.get(&info.icon) {
                                     ui.painter().image(
                                         texture.id(),
@@ -6077,6 +6058,7 @@ impl eframe::App for QuickTool {
                 .resizable(false)
                 .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
                 .show(ctx, |ui| {
+                    ui.spacing_mut().item_spacing = vec2(liquid::GAP, 12.);
                     ui.label("尚有未保存的设置修改。");
                     ui.horizontal(|ui| {
                         if liquid::button(ui, "继续编辑").clicked() {

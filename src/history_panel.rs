@@ -204,14 +204,19 @@ fn section(ui: &mut Ui, icons: &HashMap<String, TextureHandle>, pinned: bool) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.), Sense::hover());
     let mut x = rect.left() + 9.;
     if pinned {
+        liquid::icon_tile(
+            ui,
+            Rect::from_center_size(pos2(x + 10., rect.center().y), Vec2::splat(20.)),
+            false,
+        );
         glyph(
             ui,
             icons,
             "mdi:star",
-            Rect::from_min_size(pos2(x, rect.top() + 13.75), vec2(10.5, 10.5)),
+            Rect::from_center_size(pos2(x + 10., rect.center().y), Vec2::splat(11.)),
             Color32::from_rgb(243, 200, 92),
         );
-        x += 16.5;
+        x += 28.;
     }
     text(
         ui,
@@ -274,15 +279,7 @@ fn paint_row(
         pos2(rect.left() + 9. + border + 16., rect.center().y),
         vec2(32., 32.),
     );
-    ui.painter().rect_filled(
-        icon,
-        9,
-        if dark {
-            blend(background, 255, 255, 255, 11)
-        } else {
-            blend(background, 65, 83, 120, 10)
-        },
-    );
+    liquid::icon_tile(ui, icon, item.pinned);
     let command = tools::commands().iter().find(|c| c.id == item.tool);
     glyph(
         ui,
@@ -291,7 +288,7 @@ fn paint_row(
         Rect::from_center_size(icon.center(), vec2(16., 16.)),
         weak,
     );
-    let action_start = rect.right() - 9. - border - 106.;
+    let action_start = rect.right() - 9. - border - 3. * liquid::ICON_SIZE - 2. * liquid::GAP;
     let content = Rect::from_min_max(
         pos2(rect.left() + 53. + border, rect.top() + 8.8),
         pos2(action_start - 10., rect.bottom() - 8.8),
@@ -382,7 +379,10 @@ fn paint_row(
         (2, "mdi:delete-outline", "删除", RowAction::Delete),
     ] {
         let r = Rect::from_min_size(
-            pos2(action_start + i as f32 * 36., rect.center().y - 17.),
+            pos2(
+                action_start + i as f32 * (liquid::ICON_SIZE + liquid::GAP),
+                rect.center().y - 17.,
+            ),
             vec2(34., 34.),
         );
         action_hit |= ui.input(|input| input.pointer.interact_pos().is_some_and(|p| r.contains(p)));
@@ -432,7 +432,7 @@ impl QuickTool {
             let dark = ui.visuals().dark_mode;
             let (primary, secondary, weak) = colors(dark);
             let icon = Rect::from_min_size(header.min + vec2(14., 16.1), vec2(34., 34.));
-            ui.painter().rect_filled(icon, 10, surface_soft_bg(ui));
+            liquid::icon_tile(ui, icon, false);
             glyph(
                 ui,
                 &self.icons,
@@ -474,24 +474,29 @@ impl QuickTool {
             )
             .clicked();
             let clear_rect = Rect::from_min_max(
-                pos2(exit.left() - 109., exit.top()),
-                pos2(exit.left() - 5., exit.bottom()),
+                pos2(exit.left() - 116. - liquid::GAP, exit.top()),
+                pos2(exit.left() - liquid::GAP, exit.bottom()),
             );
             let clear_response = ui
                 .interact(clear_rect, Id::new("history-clear"), Sense::click())
                 .on_hover_cursor(CursorIcon::PointingHand)
                 .native_tooltip("清空普通历史");
             liquid::control(ui, &clear_response, clear_rect, 17., Kind::Button);
+            liquid::icon_tile(
+                ui,
+                Rect::from_center_size(clear_rect.left_center() + vec2(18., 0.), Vec2::splat(22.)),
+                false,
+            );
             glyph(
                 ui,
                 &self.icons,
                 "mdi:delete-outline",
-                Rect::from_min_size(clear_rect.min + vec2(10., 11.), vec2(12., 12.)),
+                Rect::from_min_size(clear_rect.min + vec2(12., 11.), vec2(12., 12.)),
                 secondary,
             );
             text(
                 ui,
-                clear_rect.min + vec2(28., 9.),
+                clear_rect.min + vec2(36., 9.),
                 "清空普通历史",
                 11.,
                 secondary,

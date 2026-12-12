@@ -902,7 +902,7 @@ impl Pin {
                 .fixed_pos(pos2(card.right() - 110., card.top() + 8.))
                 .order(egui::Order::Foreground)
                 .show(ctx, |ui| {
-                    ui.spacing_mut().item_spacing.x = 6.;
+                    ui.spacing_mut().item_spacing.x = liquid::GAP;
                     ui.horizontal(|ui| {
                         if self.image()
                             && (self.state.radius > 0.
@@ -1222,10 +1222,14 @@ impl Pin {
                     Rect::from_min_size(pos2(8., card.bottom() + 8.), vec2(card.width(), 40.));
                 liquid::panel(ui.painter(), bar, 14., !self.light);
                 ui.set_min_size(vec2(card.width(), 40.));
-                ui.add_space(6.5);
-                ui.spacing_mut().item_spacing.x = 3.;
+                const COUNT: f32 = 9.;
+                let gap = ((bar.width() - 2. * liquid::PAD - COUNT * 26.) / (COUNT - 1.))
+                    .clamp(4., liquid::GAP);
+                let group_width = COUNT * 26. + (COUNT - 1.) * gap;
+                ui.spacing_mut().item_spacing.x = gap;
+                ui.add_space((bar.height() - 27.) * 0.5);
                 ui.horizontal(|ui| {
-                    ui.add_space(((card.width() - 258.) / 2.).max(6.));
+                    ui.add_space((bar.width() - group_width) * 0.5);
                     for tool in [
                         Tool::Pan,
                         Tool::Rect,
@@ -1282,11 +1286,12 @@ impl Pin {
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
                 let dialog = liquid::dialog(ui.style())
-                    .inner_margin(egui::Margin::symmetric(8, 6))
+                    .inner_margin(egui::Margin::symmetric(12, 10))
                     .show(ui, |ui| {
                         ui.set_max_width((ctx.screen_rect().width() - 40.).max(1.));
                         ui.style_mut().override_font_id = Some(FontId::proportional(10.));
-                        ui.spacing_mut().interact_size.y = 25.;
+                        ui.spacing_mut().interact_size.y = 28.;
+                        ui.spacing_mut().item_spacing = Vec2::splat(liquid::GAP);
                         ui.horizontal_wrapped(|ui| {
                             if matches!(a.tool, Tool::Rect | Tool::Ellipse | Tool::Line) {
                                 let combo = egui::ComboBox::from_id_salt("shape")
@@ -1640,7 +1645,7 @@ impl Pin {
         } else {
             "文字调整"
         };
-        let panel_size = vec2(260., if image { 430. } else { 400. });
+        let panel_size = vec2(288., if image { 496. } else { 452. });
         let parent = ctx
             .input(|i| i.viewport().outer_rect)
             .unwrap_or(ctx.screen_rect());
@@ -1723,9 +1728,9 @@ impl Pin {
                             );
                         }
                         ui.set_min_size(panel_size - vec2(48., 48.));
-                        ui.set_max_width(212.);
-                        ui.spacing_mut().item_spacing = vec2(6., 4.);
-                        ui.spacing_mut().slider_width = 212.;
+                        ui.set_max_width(panel_size.x - 48.);
+                        ui.spacing_mut().item_spacing = Vec2::splat(liquid::GAP);
+                        ui.spacing_mut().slider_width = ui.available_width();
                         ui.horizontal(|ui| {
                             ui.label(egui::RichText::new(title).size(12.).strong());
                             ui.with_layout(
@@ -1733,7 +1738,7 @@ impl Pin {
                                 |ui| {
                                     if ui
                                         .add(liquid::widget(
-                                            egui::Button::new("×").small(),
+                                            egui::Button::new("×").min_size(Vec2::splat(28.)),
                                             Kind::Button,
                                         ))
                                         .on_hover_text("关闭调整")
@@ -1744,7 +1749,7 @@ impl Pin {
                                     }
                                     if ui
                                         .add(liquid::widget(
-                                            egui::Button::new("↺").small(),
+                                            egui::Button::new("↺").min_size(Vec2::splat(28.)),
                                             Kind::Button,
                                         ))
                                         .on_hover_text("重置全部")
@@ -2497,7 +2502,7 @@ fn effect_control_inner(
     mut tint: Option<&mut bool>,
 ) {
     ui.scope(|ui| {
-        ui.spacing_mut().item_spacing.y = 0.;
+        ui.spacing_mut().item_spacing.y = 3.;
         ui.horizontal(|ui| {
             let heading = ui
                 .add(egui::Label::new(egui::RichText::new(label).size(12.)).sense(Sense::click()));
@@ -2508,8 +2513,8 @@ fn effect_control_inner(
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.spacing_mut().interact_size = vec2(0., 18.);
-                ui.spacing_mut().button_padding = Vec2::ZERO;
+                ui.spacing_mut().interact_size = vec2(0., 24.);
+                ui.spacing_mut().button_padding = vec2(6., 3.);
                 if let Some(tint) = tint {
                     liquid::toggle(ui, tint, "着色");
                 }

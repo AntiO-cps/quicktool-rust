@@ -92,30 +92,34 @@ pub fn show_tooltip(ctx: &Context, owner: isize, topmost: bool, visible: bool) {
     } else {
         Color32::from_rgb(34, 44, 61)
     };
-    let width = (text
-        .chars()
-        .map(|ch| if ch as u32 > 255 { 12. } else { 7. })
-        .sum::<f32>()
-        + 24.)
-        .clamp(70., 300.);
-    let height =
-        ((text.encode_utf16().count() as f32 * 12. / (width - 24.)).ceil() * 18. + 20.).min(150.);
-    let size = vec2(width, height);
-    let mut job = eframe::egui::text::LayoutJob::simple(
-        text.clone(),
-        FontId::new(12., FontFamily::Name("PinText".into())),
-        color,
-        width - 28.,
-    );
+    let font = FontId::new(12., FontFamily::Name("PinText".into()));
+    let width = ctx
+        .fonts(|fonts| {
+            fonts
+                .layout_no_wrap(text.clone(), font.clone(), color)
+                .size()
+                .x
+                .ceil()
+                + 2. * liquid::PAD
+        })
+        .clamp(76., 320.);
+    let mut job =
+        eframe::egui::text::LayoutJob::simple(text.clone(), font, color, width - 2. * liquid::PAD);
     for section in &mut job.sections {
         section.format.line_height = Some(18.);
     }
     let galley = ctx.fonts(|fonts| fonts.layout_job(job));
+    let size = vec2(width, galley.size().y.ceil() + 24.);
     let origin = ctx
         .input(|input| input.viewport().inner_rect.or(input.viewport().outer_rect))
         .map(|rect| rect.min)
         .unwrap_or_default();
-    let position = origin + pos2(anchor.center().x - size.x / 2., anchor.bottom() + 7.).to_vec2();
+    let position = origin
+        + pos2(
+            anchor.center().x - size.x / 2.,
+            anchor.bottom() + liquid::POPUP_GAP,
+        )
+        .to_vec2();
     ctx.show_viewport_immediate(
         ViewportId::from_hash_of("native-hover-tooltip"),
         ViewportBuilder::default()
@@ -141,7 +145,7 @@ pub fn show_tooltip(ctx: &Context, owner: isize, topmost: bool, visible: bool) {
                 10.,
                 dark,
             );
-            painter.galley(pos2(14., 11.), galley.clone(), color);
+            painter.galley(pos2(liquid::PAD, 12.), galley.clone(), color);
             liquid::popup(tooltip_ctx, "QuickTool Rust · Tooltip", 4., 10., topmost);
         },
     );
@@ -322,6 +326,21 @@ pub fn context(
     }
     chosen
 }
+const MENU_INSET: f32 = 10.;
+const MENU_ROW: f32 = 34.;
+fn menu_height(options: &[(String, String)]) -> f32 {
+    let rows = options
+        .iter()
+        .map(|(key, _)| {
+            if key.starts_with("!sep") {
+                1.
+            } else {
+                MENU_ROW
+            }
+        })
+        .sum::<f32>();
+    2. * MENU_INSET + rows + liquid::GAP * options.len().saturating_sub(1) as f32
+}
 pub fn show(ctx: &Context, owner: isize, topmost: bool) {
     let shared = state(ctx);
     let (
@@ -375,13 +394,42 @@ pub fn show(ctx: &Context, owner: isize, topmost: bool) {
         .input(|input| input.viewport().inner_rect.or(input.viewport().outer_rect))
         .map(|rect| rect.min)
         .unwrap_or_default();
-    let height = options
-        .iter()
-        .map(|(key, _)| if key.starts_with("!sep") { 8. } else { 32. })
-        .sum::<f32>()
-        + 12.;
-    let size = vec2(anchor.width(), height);
-    let position = origin + anchor.left_bottom().to_vec2() + vec2(0., 5.);
+    let label_font = FontId::new(12., FontFamily::Name("PinText".into()));
+    let hint_font = FontId::proportional(10.5);
+    let width = ctx.fonts(|fonts| {
+        options
+            .iter()
+            .map(|(key, text)| {
+                let (label, hint) = text.split_once('\t').unwrap_or((text, ""));
+                let measure = |text: &str, font: FontId| {
+                    fonts
+                        .layout_no_wrap(text.to_owned(), font, Color32::WHITE)
+                        .size()
+                        .x
+                };
+                measure(label, label_font.clone())
+                    + if hint.is_empty() {
+                        0.
+                    } else {
+                        measure(hint, hint_font.clone()) + 16.
+                    }
+                    + if *key == value { 22. } else { 0. }
+                    + 2. * (liquid::PAD + MENU_INSET)
+            })
+            .fold(anchor.width(), f32::max)
+            .ceil()
+    });
+    let size = vec2(width, menu_height(&options));
+    let position = origin
+        + anchor.left_bottom().to_vec2()
+        + vec2(
+            0.,
+            if anchor.height() > 0. {
+                liquid::POPUP_GAP
+            } else {
+                0.
+            },
+        );
     let dark = ctx.style().visuals.dark_mode;
     let mut selected = None;
     if ctx.input(|input| input.key_pressed(Key::ArrowDown)) {
@@ -422,20 +470,26 @@ pub fn show(ctx: &Context, owner: isize, topmost: bool) {
         |menu_ctx, _| {
             menu_ctx.set_style((*ctx.style()).clone());
             CentralPanel::default()
-                .frame(Frame::NONE.inner_margin(5))
+                .frame(Frame::NONE.inner_margin(MENU_INSET))
                 .show(menu_ctx, |ui| {
-                    liquid::panel(ui.painter(), menu_ctx.screen_rect(), 12., dark);
-                    ui.spacing_mut().item_spacing.y = 0.;
+                    liquid::panel(ui.painter(), menu_ctx.screen_rect(), 16., dark);
+                    ui.spacing_mut().item_spacing.y = liquid::GAP;
                     for (index, (option, label)) in options.iter().enumerate() {
                         if option.starts_with("!sep") {
-                            ui.add_space(3.);
-                            ui.separator();
-                            ui.add_space(3.);
+                            let (line, _) = ui.allocate_exact_size(
+                                vec2(ui.available_width(), 1.),
+                                Sense::hover(),
+                            );
+                            ui.painter().hline(
+                                line.x_range(),
+                                line.center().y,
+                                ui.visuals().widgets.noninteractive.bg_stroke,
+                            );
                             continue;
                         }
                         let enabled = !option.starts_with('!');
                         let (rect, response) = ui.allocate_exact_size(
-                            vec2(size.x - 10., 32.),
+                            vec2(ui.available_width(), MENU_ROW),
                             if enabled {
                                 Sense::click()
                             } else {
@@ -445,8 +499,8 @@ pub fn show(ctx: &Context, owner: isize, topmost: bool) {
                         liquid::control(
                             ui,
                             &response,
-                            rect.shrink(1.5),
-                            10.,
+                            rect,
+                            11.,
                             if highlighted == index {
                                 Kind::Selected
                             } else {
@@ -460,24 +514,28 @@ pub fn show(ctx: &Context, owner: isize, topmost: bool) {
                             ui.visuals().text_color().gamma_multiply(0.4)
                         };
                         ui.painter().text(
-                            rect.left_center() + vec2(10., 0.),
+                            rect.left_center() + vec2(liquid::PAD, 0.),
                             Align2::LEFT_CENTER,
                             label,
-                            FontId::new(12., FontFamily::Name("PinText".into())),
+                            label_font.clone(),
                             color,
                         );
                         if !hint.is_empty() {
                             ui.painter().text(
-                                rect.right_center() - vec2(8., 0.),
+                                rect.right_center()
+                                    - vec2(
+                                        liquid::PAD + if *option == value { 22. } else { 0. },
+                                        0.,
+                                    ),
                                 Align2::RIGHT_CENTER,
                                 hint,
-                                FontId::proportional(10.5),
+                                hint_font.clone(),
                                 color.gamma_multiply(0.55),
                             );
                         }
                         if *option == value {
                             ui.painter().text(
-                                rect.right_center() - vec2(10., 0.),
+                                rect.right_center() - vec2(liquid::PAD, 0.),
                                 Align2::RIGHT_CENTER,
                                 "✓",
                                 FontId::proportional(13.),
@@ -497,7 +555,7 @@ pub fn show(ctx: &Context, owner: isize, topmost: bool) {
             if menu_ctx.input(|input| input.key_pressed(Key::Escape)) {
                 open = false;
             }
-            liquid::popup(menu_ctx, "QuickTool Rust · Select", 0., 12., topmost);
+            liquid::popup(menu_ctx, "QuickTool Rust · Select", 0., 16., topmost);
             if let Some(path) = &qa_path {
                 ctx.request_repaint_after(std::time::Duration::from_millis(16));
                 menu_ctx.request_repaint_after(std::time::Duration::from_millis(16));
@@ -571,6 +629,19 @@ pub fn show(ctx: &Context, owner: isize, topmost: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn menu_height_includes_real_separators_and_only_internal_gaps() {
+        let rows = vec![
+            ("one".into(), String::new()),
+            ("!sep".into(), String::new()),
+            ("two".into(), String::new()),
+        ];
+        assert_eq!(
+            menu_height(&rows),
+            2. * MENU_INSET + 2. * MENU_ROW + 1. + 2. * liquid::GAP
+        );
+        assert_eq!(menu_height(&rows[..1]), 2. * MENU_INSET + MENU_ROW);
+    }
     fn context() -> Context {
         let ctx = Context::default();
         let mut fonts = FontDefinitions::default();

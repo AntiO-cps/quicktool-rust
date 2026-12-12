@@ -3,7 +3,20 @@ use eframe::egui::{self, *};
 use quicktool_rust::liquid::{self, Kind};
 use time::{Date, Duration, Month, OffsetDateTime};
 
-const BG: Color32 = Color32::from_rgb(59, 59, 59);
+const DAY: f32 = 34.;
+const CALENDAR_WIDTH: f32 = 2. * liquid::PAD + 7. * DAY;
+const GRID_TOP: f32 = 78.;
+const ACTION_TOP: f32 = GRID_TOP + 6. * DAY + liquid::GAP;
+const TIME_ROW: f32 = 39.;
+const TIME_WIDTH: f32 = 54.;
+const DATE_SIZE: Vec2 = vec2(
+    CALENDAR_WIDTH + 2. * (liquid::PAD + TIME_WIDTH) + liquid::GAP,
+    ACTION_TOP + 32. + liquid::PAD,
+);
+const FORMAT_ROW: f32 = 42.;
+const FORMAT_TOP: f32 = 130.;
+const FORMAT_HEIGHT: f32 = 8. * FORMAT_ROW;
+const COLOR_SIZE: Vec2 = vec2(360., FORMAT_TOP + FORMAT_HEIGHT + 10.);
 const FG: Color32 = Color32::WHITE;
 const BLUE: Color32 = Color32::from_rgb(153, 200, 255);
 fn font(size: f32) -> FontId {
@@ -29,7 +42,7 @@ fn hit(
     liquid::control(
         ui,
         &r,
-        rect.shrink(1.5),
+        rect.shrink(if rect.height() <= DAY { 2. } else { 3. }),
         10.,
         if selected { Kind::Accent } else { Kind::Quiet },
     );
@@ -217,7 +230,7 @@ impl DatePicker {
         topmost: bool,
     ) -> bool {
         let anchor = pos2(30.4, 42.4);
-        let size = vec2(336., 283.2);
+        let size = DATE_SIZE;
         if outside(ctx, Rect::from_min_size(anchor, size)) {
             *open = false;
             return false;
@@ -306,26 +319,35 @@ impl DatePicker {
             .order(Order::Tooltip)
             .fixed_pos(anchor)
             .show(ctx, |ui| {
-                let (rect, _) = ui.allocate_exact_size(vec2(336., 283.2), Sense::hover());
+                let (rect, _) = ui.allocate_exact_size(DATE_SIZE, Sense::hover());
                 ui.set_clip_rect(rect);
                 liquid::panel(ui.painter(), rect, 16., true);
                 let p = rect.min;
-                let calendar = Rect::from_min_size(p, vec2(217., 283.2));
+                let calendar = Rect::from_min_size(p, vec2(CALENDAR_WIDTH, DATE_SIZE.y));
                 ui.painter().line_segment(
-                    [p + vec2(216.5, 1.), p + vec2(216.5, 282.)],
-                    Stroke::new(1., Color32::from_gray(180)),
+                    [
+                        calendar.right_top() + vec2(0., liquid::PAD),
+                        calendar.right_bottom() - vec2(0., liquid::PAD),
+                    ],
+                    Stroke::new(1., Color32::from_white_alpha(38)),
                 );
-                let title = Rect::from_min_size(p + vec2(10., 8.), vec2(119., 30.));
+                let title = Rect::from_min_size(
+                    p + Vec2::splat(liquid::PAD),
+                    vec2(
+                        calendar.width() - 2. * liquid::PAD - 2. * (32. + liquid::GAP),
+                        32.,
+                    ),
+                );
                 let month_response = ui.interact(title, ui.id().with("month"), Sense::click());
                 liquid::control(ui, &month_response, title, 12., Kind::Button);
                 ui.painter().text(
-                    title.left_center() + vec2(8., 0.),
+                    title.left_center() + vec2(liquid::PAD, 0.),
                     Align2::LEFT_CENTER,
                     format!("{year}年{:02}月", month as u8),
                     font(12.),
                     FG,
                 );
-                let arrow = title.right_center() - vec2(12., 0.);
+                let arrow = title.right_center() - vec2(liquid::PAD, 0.);
                 ui.painter().add(Shape::convex_polygon(
                     vec![
                         arrow + vec2(-3., -2.),
@@ -338,8 +360,14 @@ impl DatePicker {
                 if month_response.clicked() {
                     self.month_menu = !self.month_menu;
                 }
-                for (back, x) in [(true, 145.), (false, 177.)] {
-                    let r = Rect::from_min_size(p + vec2(x, 8.), vec2(24., 30.));
+                for back in [true, false] {
+                    let offset = if back {
+                        liquid::GAP
+                    } else {
+                        32. + 2. * liquid::GAP
+                    };
+                    let r =
+                        Rect::from_min_size(title.right_top() + vec2(offset, 0.), Vec2::splat(32.));
                     let nav = ui.interact(r, ui.id().with(back), Sense::click());
                     liquid::control(ui, &nav, r, 12., Kind::Button);
                     let center = r.center();
@@ -366,8 +394,11 @@ impl DatePicker {
                 if self.month_menu {
                     for i in 0..12 {
                         let r = Rect::from_min_size(
-                            p + vec2(10. + (i % 3) as f32 * 67., 48. + (i / 3) as f32 * 45.),
-                            vec2(63., 40.),
+                            p + vec2(
+                                liquid::PAD + (i % 3) as f32 * (7. * DAY / 3.),
+                                54. + (i / 3) as f32 * 57.,
+                            ),
+                            vec2(7. * DAY / 3., 56.),
                         );
                         if hit(
                             ui,
@@ -390,8 +421,8 @@ impl DatePicker {
                         text(
                             ui,
                             Rect::from_min_size(
-                                p + vec2(10. + i as f32 * 28., 48.),
-                                vec2(28., 24.),
+                                p + vec2(liquid::PAD + i as f32 * DAY, GRID_TOP - 24.),
+                                vec2(DAY, 24.),
                             ),
                             label,
                             12.,
@@ -400,8 +431,11 @@ impl DatePicker {
                     }
                     for (i, day) in month_cells(year, month).iter().enumerate() {
                         let r = Rect::from_min_size(
-                            p + vec2(10. + (i % 7) as f32 * 28., 75. + (i / 7) as f32 * 28.),
-                            vec2(28., 28.),
+                            p + vec2(
+                                liquid::PAD + (i % 7) as f32 * DAY,
+                                GRID_TOP + (i / 7) as f32 * DAY,
+                            ),
+                            Vec2::splat(DAY),
                         );
                         let selected = *day == date.date();
                         let response = hit(ui, r, ("day", i), day.day(), selected);
@@ -414,7 +448,10 @@ impl DatePicker {
                 }
                 if calendar_action(
                     ui,
-                    Rect::from_min_size(calendar.min + vec2(10., 245.), vec2(45., 30.)),
+                    Rect::from_min_size(
+                        calendar.min + vec2(liquid::PAD, ACTION_TOP),
+                        vec2(64., 32.),
+                    ),
                     "clear",
                     "清除",
                 )
@@ -426,7 +463,10 @@ impl DatePicker {
                 }
                 if calendar_action(
                     ui,
-                    Rect::from_min_size(calendar.min + vec2(165., 245.), vec2(42., 30.)),
+                    Rect::from_min_size(
+                        calendar.right_top() + vec2(-64. - liquid::PAD, ACTION_TOP),
+                        vec2(64., 32.),
+                    ),
                     "today",
                     "今天",
                 )
@@ -439,18 +479,24 @@ impl DatePicker {
                     month = now.month();
                     changed = true;
                 }
-                for (hour, x, count, selected) in [
-                    (true, 222., 24, date.hour()),
-                    (false, 278., 60, date.minute()),
-                ] {
+                for (hour, count, selected) in [(true, 24, date.hour()), (false, 60, date.minute())]
+                {
                     let column = usize::from(!hour);
                     let initial = self.time_base[column].is_none();
                     let base = *self.time_base[column].get_or_insert(selected);
-                    let r = Rect::from_min_size(p + vec2(x, 15.), vec2(54., 268.));
+                    let x =
+                        calendar.right() + liquid::PAD + column as f32 * (TIME_WIDTH + liquid::GAP);
+                    let r = Rect::from_min_size(
+                        pos2(x, rect.center().y - 4. * TIME_ROW),
+                        vec2(TIME_WIDTH, 8. * TIME_ROW),
+                    );
                     ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
-                        let mut scroll = ScrollArea::vertical().id_salt(("date-time", hour));
+                        ui.set_clip_rect(r);
+                        let mut scroll = ScrollArea::vertical()
+                            .max_height(r.height())
+                            .id_salt(("date-time", hour));
                         if initial {
-                            scroll = scroll.vertical_scroll_offset(count as f32 * 35.2);
+                            scroll = scroll.vertical_scroll_offset(count as f32 * TIME_ROW);
                         }
                         scroll
                             .scroll_bar_visibility(
@@ -460,8 +506,10 @@ impl DatePicker {
                                 ui.spacing_mut().item_spacing.y = 0.;
                                 for index in 0..count * 3 {
                                     let number = (base + index) % count;
-                                    let (r, _) =
-                                        ui.allocate_exact_size(vec2(51., 35.2), Sense::hover());
+                                    let (r, _) = ui.allocate_exact_size(
+                                        vec2(TIME_WIDTH, TIME_ROW),
+                                        Sense::hover(),
+                                    );
                                     if hit(
                                         ui,
                                         r,
@@ -553,7 +601,7 @@ pub fn color_panel_detached(
     topmost: bool,
 ) -> ColorPanelAction {
     let anchor = pos2(438., 68.);
-    let size = vec2(360., 444.4);
+    let size = COLOR_SIZE;
     if outside(ctx, Rect::from_min_size(anchor, size)) {
         *open = false;
         native.open = false;
@@ -611,11 +659,13 @@ fn color_panel_at(
         .order(Order::Foreground)
         .fixed_pos(anchor)
         .show(ctx, |ui| {
-            let (rect, _) = ui.allocate_exact_size(vec2(360., 444.4), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(COLOR_SIZE, Sense::hover());
             let p = rect.min;
             liquid::panel(ui.painter(), rect, 16., ui.visuals().dark_mode);
             let swatch = color([rgba[0], rgba[1], rgba[2]]);
-            let preview = Rect::from_min_size(p + vec2(12.8, 11.8), vec2(25., 25.));
+            let tile = Rect::from_min_size(p + Vec2::splat(liquid::PAD), Vec2::splat(34.));
+            liquid::icon_tile(ui, tile, false);
+            let preview = tile.shrink(6.);
             ui.painter().rect_filled(preview, 8, swatch);
             ui.painter().rect_stroke(
                 preview,
@@ -624,13 +674,16 @@ fn color_panel_at(
                 StrokeKind::Inside,
             );
             ui.painter().text(
-                p + vec2(46.8, 24.8),
+                tile.right_center() + vec2(12., 0.),
                 Align2::LEFT_CENTER,
                 "Color Picker",
                 FontId::new(12.5, FontFamily::Name("UiStrong".into())),
                 strong,
             );
-            let close = Rect::from_min_size(p + vec2(317.2, 7.8), vec2(34., 34.));
+            let close = Rect::from_min_size(
+                rect.right_top() + vec2(-liquid::PAD - 34., liquid::PAD),
+                vec2(34., 34.),
+            );
             let response = ui.interact(close, ui.id().with("close"), Sense::click());
             liquid::control(ui, &response, close, 17., Kind::Button);
             for direction in [-1., 1.] {
@@ -646,36 +699,35 @@ fn color_panel_at(
                 *open = false;
                 native.open = false;
             }
-            for y in [48.8, 113.6] {
+            for y in [62., 120.] {
                 ui.painter().line_segment(
                     [p + vec2(0.8, y), p + vec2(359.2, y)],
                     Stroke::new(0.8, Color32::from_white_alpha(15)),
                 );
             }
-            let color_button = Rect::from_min_size(p + vec2(11.8, 63.8), vec2(38., 34.));
+            let color_button = Rect::from_min_size(p + vec2(liquid::PAD, 74.), vec2(38., 34.));
             let swatch_response =
                 ui.interact(color_button, ui.id().with("native-color"), Sense::click());
             liquid::control(ui, &swatch_response, color_button, 12., Kind::Button);
-            ui.painter()
-                .rect_filled(color_button.shrink2(vec2(5., 7.)), 0, swatch);
+            ui.painter().rect_filled(color_button.shrink(6.), 5, swatch);
             if swatch_response.clicked() {
                 native.open = !native.open;
             }
             ui.painter().text(
-                p + vec2(56.8, 80.8),
+                p + vec2(62., 91.),
                 Align2::LEFT_CENTER,
                 "颜色",
                 FontId::proportional(10.5),
                 weak,
             );
             ui.painter().text(
-                p + vec2(101.8, 80.8),
+                p + vec2(102., 91.),
                 Align2::LEFT_CENTER,
                 "Alpha",
                 FontId::proportional(10.5),
                 weak,
             );
-            let track = Rect::from_min_size(p + vec2(140.8, 77.8), vec2(158.4, 6.));
+            let track = Rect::from_min_size(p + vec2(144., 88.), vec2(146., 6.));
             let response = ui.interact(
                 track.expand2(vec2(0., 10.)),
                 ui.id().with("alpha"),
@@ -697,19 +749,21 @@ fn color_panel_at(
                 action.edited = true;
             }
             ui.painter().text(
-                p + vec2(348.2, 80.8),
+                p + vec2(346., 91.),
                 Align2::RIGHT_CENTER,
                 format!("{}%", (rgba[3] * 100.).round() as u32),
                 FontId::monospace(10.5),
                 strong,
             );
             ui.scope_builder(
-                UiBuilder::new()
-                    .max_rect(Rect::from_min_size(p + vec2(6.8, 119.6), vec2(346.4, 318.))),
+                UiBuilder::new().max_rect(Rect::from_min_size(
+                    p + vec2(liquid::PAD, FORMAT_TOP),
+                    vec2(COLOR_SIZE.x - 2. * liquid::PAD, FORMAT_HEIGHT),
+                )),
                 |ui| {
                     ScrollArea::vertical()
                         .id_salt("color-formats")
-                        .max_height(318.)
+                        .max_height(FORMAT_HEIGHT)
                         .scroll_bar_visibility(
                             egui::scroll_area::ScrollBarVisibility::AlwaysVisible,
                         )
@@ -717,19 +771,25 @@ fn color_panel_at(
                             ui.spacing_mut().item_spacing.y = 0.;
                             for format in formats {
                                 let (r, response) = ui.allocate_exact_size(
-                                    vec2(ui.available_width(), 34.),
+                                    vec2(ui.available_width() - liquid::GAP, FORMAT_ROW),
                                     Sense::click(),
                                 );
-                                liquid::control(ui, &response, r.shrink(1.5), 10., Kind::Quiet);
+                                liquid::control(
+                                    ui,
+                                    &response,
+                                    r.shrink2(vec2(0., 4.)),
+                                    10.,
+                                    Kind::Quiet,
+                                );
                                 ui.painter().text(
-                                    r.left_center() + vec2(8., 0.),
+                                    r.left_center() + vec2(12., 0.),
                                     Align2::LEFT_CENTER,
                                     &format.title,
                                     FontId::proportional(10.5),
                                     weak,
                                 );
                                 let value = Rect::from_min_max(
-                                    r.min + vec2(121., 0.),
+                                    r.min + vec2(95., 0.),
                                     r.max - vec2(32., 0.),
                                 );
                                 ui.painter().with_clip_rect(value).text(
@@ -758,7 +818,7 @@ fn color_panel_at(
                 },
             );
         });
-    if native.show(ctx, anchor + vec2(11., 96.8), rgba) {
+    if native.show(ctx, anchor + vec2(liquid::PAD, 120.), rgba) {
         action.edited = true;
     }
     action
@@ -793,15 +853,20 @@ impl ColorPicker {
                     &mut widgets.hovered,
                     &mut widgets.active,
                 ] {
-                    widget.bg_fill = BG;
-                    widget.weak_bg_fill = BG;
-                    widget.bg_stroke = Stroke::new(1., Color32::from_gray(128));
-                    widget.corner_radius = CornerRadius::same(1);
+                    widget.bg_fill = liquid::tint([202, 224, 255], 0.15);
+                    widget.weak_bg_fill = widget.bg_fill;
+                    widget.bg_stroke = Stroke::NONE;
+                    widget.corner_radius = CornerRadius::same(10);
                 }
-                let (rect, _) = ui.allocate_exact_size(vec2(234., 252.), Sense::hover());
+                let (rect, _) = ui.allocate_exact_size(vec2(258., 274.), Sense::hover());
                 let p = rect.min;
-                liquid::panel(ui.painter(), rect, 14., true);
-                let sv = Rect::from_min_size(p + vec2(8., 8.), vec2(218., 130.));
+                ui.painter()
+                    .rect_filled(rect, 16, liquid::tint([16, 22, 34], 0.92));
+                liquid::panel(ui.painter(), rect, 16., true);
+                let sv = Rect::from_min_size(
+                    p + Vec2::splat(liquid::PAD),
+                    vec2(rect.width() - 2. * liquid::PAD, 130.),
+                );
                 let mut mesh = egui::Mesh::default();
                 for y in 0..=24 {
                     for x in 0..=24 {
@@ -839,7 +904,7 @@ impl ColorPicker {
                     6.5,
                     Stroke::new(3., FG),
                 );
-                let hue_rect = Rect::from_min_size(p + vec2(88., 155.), vec2(130., 12.));
+                let hue_rect = Rect::from_min_size(p + vec2(103., 163.), vec2(134., 12.));
                 let mut hue_mesh = egui::Mesh::default();
                 for i in 0..=6 {
                     let x = hue_rect.left() + i as f32 / 6. * hue_rect.width();
@@ -874,8 +939,8 @@ impl ColorPicker {
                     Stroke::new(1.5, FG),
                 );
                 ui.painter()
-                    .circle_filled(p + vec2(59., 162.), 16., color(hsv_rgb(hsv)));
-                let eyedrop = Rect::from_min_size(p + vec2(8., 148.), vec2(30., 28.));
+                    .circle_filled(p + vec2(71., 169.), 16., color(hsv_rgb(hsv)));
+                let eyedrop = Rect::from_min_size(p + vec2(liquid::PAD, 153.), Vec2::splat(32.));
                 let eye = ui.interact(eyedrop, ui.id().with("eyedropper"), Sense::click());
                 liquid::control(ui, &eye, eyedrop, 14., Kind::Button);
                 let center = eyedrop.center();
@@ -900,11 +965,13 @@ impl ColorPicker {
                     let canonical = format!("#{:02x}{:02x}{:02x}", values[0], values[1], values[2]);
                     let mut hex = self.hex_buffer.take().unwrap_or_else(|| canonical.clone());
                     ui.scope_builder(
-                        UiBuilder::new()
-                            .max_rect(Rect::from_min_size(p + vec2(24., 184.), vec2(171., 32.))),
+                        UiBuilder::new().max_rect(Rect::from_min_size(
+                            p + vec2(liquid::PAD, 197.),
+                            vec2(190., 32.),
+                        )),
                         |ui| {
                             let response = ui.add_sized(
-                                [171., 32.],
+                                [190., 32.],
                                 TextEdit::singleline(&mut hex)
                                     .font(font(14.))
                                     .horizontal_align(Align::Center),
@@ -930,7 +997,7 @@ impl ColorPicker {
                     self.hex_buffer = Some(hex);
                     text(
                         ui,
-                        Rect::from_min_size(p + vec2(24., 220.), vec2(171., 25.)),
+                        Rect::from_min_size(p + vec2(liquid::PAD, 235.), vec2(190., 25.)),
                         "HEX",
                         11.,
                         FG,
@@ -954,27 +1021,26 @@ impl ColorPicker {
                     for i in 0..3 {
                         ui.scope_builder(
                             UiBuilder::new().max_rect(Rect::from_min_size(
-                                p + vec2(24. + i as f32 * 59., 184.),
-                                vec2(52., 32.),
+                                p + vec2(liquid::PAD + i as f32 * 66., 197.),
+                                vec2(58., 32.),
                             )),
                             |ui| {
-                                if ui
-                                    .add_sized(
-                                        [52., 32.],
-                                        DragValue::new(&mut fields[i])
-                                            .range(
-                                                0..=if self.mode == 0 {
-                                                    255
-                                                } else if i == 0 {
-                                                    360
-                                                } else {
-                                                    100
-                                                },
-                                            )
-                                            .speed(1.),
-                                    )
-                                    .changed()
-                                {
+                                let field = ui.add_sized(
+                                    [58., 32.],
+                                    DragValue::new(&mut fields[i])
+                                        .range(
+                                            0..=if self.mode == 0 {
+                                                255
+                                            } else if i == 0 {
+                                                360
+                                            } else {
+                                                100
+                                            },
+                                        )
+                                        .speed(1.),
+                                );
+                                liquid::rounded_outline(ui, &field, 10.);
+                                if field.changed() {
                                     if self.mode == 0 {
                                         hsv = rgb_hsv(fields.map(|n| n as f32 / 255.));
                                     } else {
@@ -991,8 +1057,8 @@ impl ColorPicker {
                         text(
                             ui,
                             Rect::from_min_size(
-                                p + vec2(24. + i as f32 * 59., 220.),
-                                vec2(52., 25.),
+                                p + vec2(liquid::PAD + i as f32 * 66., 235.),
+                                vec2(58., 25.),
                             ),
                             if self.mode == 0 {
                                 ["R", "G", "B"][i]
@@ -1004,7 +1070,7 @@ impl ColorPicker {
                         );
                     }
                 }
-                let format_rect = Rect::from_min_size(p + vec2(192., 220.), vec2(24., 25.));
+                let format_rect = Rect::from_min_size(p + vec2(212., 232.), Vec2::splat(32.));
                 for direction in [-1., 1.] {
                     let c = format_rect.center() + vec2(0., direction * 3.);
                     ui.painter().line_segment(
@@ -1080,6 +1146,16 @@ mod tests {
         assert_eq!(days[0].to_string(), "2024-01-29");
         assert!(days.iter().any(|d| d.to_string() == "2024-02-29"));
         assert_eq!(days[41].to_string(), "2024-03-10");
+    }
+    #[test]
+    fn picker_viewports_fit_full_rows_with_padding() {
+        assert_eq!(DATE_SIZE.y - 8. * TIME_ROW, 24.);
+        assert_eq!(
+            DATE_SIZE.x - CALENDAR_WIDTH - 2. * TIME_WIDTH,
+            2. * liquid::PAD + liquid::GAP
+        );
+        assert_eq!(ACTION_TOP - GRID_TOP - 6. * DAY, liquid::GAP);
+        assert_eq!(COLOR_SIZE.y - FORMAT_TOP - 8. * FORMAT_ROW, 10.);
     }
     #[test]
     fn rgb_hsv_round_trip_preserves_channel_values() {

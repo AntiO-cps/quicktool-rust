@@ -34,7 +34,7 @@ SHA256。CI 由 `.github/workflows/build-rust-macos.yml`（macos-14）自动构�
 `cargo zigbuild --target aarch64-apple-darwin` 已验证全部 Rust 源与 bundled SQLite
 C 依赖编译通过。与原版一致性数据见 [一致性报告](docs/parity-report-alpha39.md)。
 
-安装包位于 `releases/QuickTool-Rust-Setup-0.6.0-alpha.45-x64.exe`，旁边提供 SHA256 校验文件。默认安装到当前用户的 `LocalAppData/Programs/QuickTool Rust`，创建快捷方式及卸载入口；卸载保留设置和历史。
+安装包位于 `releases/QuickTool-Rust-Setup-0.6.0-alpha.46-x64.exe`，旁边提供 SHA256 校验文件。默认安装到当前用户的 `LocalAppData/Programs/QuickTool Rust`，创建快捷方式及卸载入口；卸载保留设置和历史。
 
 使用已有 NSIS 编译器生成安装包：`./scripts/Build-Installer.ps1 -MakeNsis PATH_TO_MAKENSIS -Offline`。已有可移植目录时可添加 `-SkipPortableBuild`；脚本会先核验目录内 SHA256 清单。
 
