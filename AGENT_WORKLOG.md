@@ -570,3 +570,33 @@
 - 未完成：无
 - 未验证：多屏、旋转屏幕及其他 DPI 的实窗效果。
 - 风险：启用实时折射时部分屏幕共享工具不可见。冷启动索引就绪时可能改变结果高度。
+## 统一前置图标玻璃与弹窗间距
+
+| 字段 | 内容 |
+| --- | --- |
+| 状态 | 已完成 |
+| 时间 | 2026-12-13T04:14:22+08:00 → 2026-12-13T04:30:25+08:00 |
+| 最后更新 | 2026-12-13T04:30:25+08:00 |
+| Git | codex/rust-rewrite · 5012c18 → dacefb6 |
+
+### 目标
+检查自绘窗口和控件的间距，为前置图标统一应用液态玻璃。
+
+### 修改
+- `src/liquid.rs`、`src/ui.rs`、`src/history_panel.rs`、`src/country_card.rs`：统一玻璃图标槽、按钮内边距和操作间距。
+- `src/widgets.rs`、`src/pickers.rs`、`src/pins.rs`：按文字与行高计算弹层尺寸，调整日历、调色器、钉贴工具栏及调整面板。
+- `Cargo.toml`、`Cargo.lock`、`README.md`：更新版本与安装包路径。
+
+### 验证
+- `PASS` `cargo fmt --check`、`git diff --cached --check` 和新增行敏感信息检查。
+- `PASS` `cargo test --offline -j 2 --all-targets`，173 项通过，5 项忽略。最终调整数值框后 `cargo test --offline --bin quicktool-rust -j 1` 34 项通过。
+- `PASS` 125% 缩放下检查设置、模块、搜索、日历、主题菜单和取色器截图。调试版钉贴截图超时后，正式版图片、文字调整及工具栏截图均成功。
+- `PASS` 正式版 `--verify-expanded` 6 项、`--verify-ui` 39 项、`--verify-motion` 8 项。
+- `FAILED` `--verify-search-layout` 两轮各 13/14 项通过。查询 1 时冷启动应用索引在测量尾段加载，目标高度从 267.59 变为 444，两轮原生窗口最终高度均为 555 物理像素，第二轮结束时动画仍在进行。
+- `PASS` `cargo build --release --offline --bin quicktool-rust`、NSIS 打包、SHA256、独立目录静默安装，主程序与构建一致，模块 13 个。
+
+### 结论
+- 已完成：Rust 自绘界面间距、前置图标玻璃材质与 alpha.46 安装包。
+- 未完成：无
+- 未验证：其他 DPI 下的实窗效果。
+- 风险：冷启动时应用索引异步加载仍可能使结果区增高。
