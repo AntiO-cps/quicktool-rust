@@ -476,3 +476,33 @@
 - 未完成：无
 - 未验证：真实桌面背景下的原生模糊和边缘光、macOS 运行效果。
 - 风险：不同桌面背景与透明度设置会影响对比度。
+
+## 修复 Rust 界面裁剪与玻璃合成
+
+| 字段 | 内容 |
+| --- | --- |
+| 状态 | 已完成 |
+| 时间 | 2026-12-13T02:22:46+08:00 → 2026-12-13T02:35:18+08:00 |
+| 最后更新 | 2026-12-13T02:35:18+08:00 |
+| Git | codex/rust-rewrite · 2100b31 → 09afd7f |
+
+### 目标
+排查设置页、搜索及历史面板的裁剪、磨砂背景和控件布局，验证 Windows 合成效果。
+
+### 修改
+- `src/backdrop.rs`、`src/theme.rs`：同步材质窗口和可见区域的圆角、动画高度，调整预乘颜色与内侧高光。
+- `src/ui.rs`、`src/history_panel.rs`、`src/widgets.rs`：移除不透明内层，按可用高度布局，滚动边缘渐隐，调整控件对比度和模糊滑块。
+- `src/expanded_probe.rs`：检查前后两层原生区域的四角、模糊值、窗口尺寸及命中。
+- `assets/defaults.json`、`Cargo.toml`、`Cargo.lock`、`README.md`：默认不透明度 62%，版本 0.6.0-alpha.43。
+
+### 验证
+- `PASS` Windows 125% 缩放，受控条纹背景下实窗检查设置、历史、模块、搜索及模糊开关。
+- `PASS` cargo test --offline -j 2 --all-targets，169 项通过。cargo fmt --check、git diff --check 通过。
+- `PASS` 发布版 --verify-expanded 6/6，--verify-ui 39/39，--verify-motion 8/8，--verify-search-layout 14/14。
+- `PASS` Windows x64 Release、NSIS 安装包、SHA256 及隔离静默安装，主程序哈希一致，13 个模块包齐全。
+
+### 结论
+- 已完成：原生磨砂背景、圆角与滚动布局修复，Windows 安装包验证。
+- 未完成：无
+- 未验证：其他 DPI 与 macOS 实机效果。
+- 风险：既有透明度和模糊配置保留，关闭模糊或全不透明时无法呈现磨砂效果。
