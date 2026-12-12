@@ -11,8 +11,11 @@ pub mod import_legacy;
 pub mod index;
 pub mod js_case;
 pub mod json;
+pub mod liquid;
 pub mod modules;
 pub mod numbers;
+#[cfg(windows)]
+mod optics;
 pub mod pin_storage;
 pub mod pins;
 pub mod pixels;

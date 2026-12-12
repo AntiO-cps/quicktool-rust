@@ -2,6 +2,7 @@
 use crate::{
     annotations::{self, Annotation, Tool},
     geometry,
+    liquid::{self, Kind},
     pixels::{self, Filters},
     undo::Undo,
 };
@@ -698,7 +699,7 @@ impl Pin {
             }
         }
         self.update_move(ctx);
-        self.apply_native_style(ctx);
+
         if let Some(rx) = &self.export_rx {
             if let Ok(result) = rx.try_recv() {
                 self.status = result.unwrap_or_else(|e| e);
@@ -800,6 +801,16 @@ impl Pin {
             .show(ctx, |ui| {
                 ui.painter()
                     .rect_filled(card, self.state.radius.min(255.) as u8, bg);
+                if !self.image() && self.state.radius > 0. {
+                    ui.painter().add(liquid::edge(
+                        ui.painter(),
+                        card,
+                        self.state.radius.min(255.),
+                        !self.light,
+                        vec2(-0.52, -0.85),
+                        0.85,
+                    ));
+                }
                 if self.image() {
                     self.queue_render(ctx, card.size());
                     if let Some(texture) = &self.texture {
@@ -898,8 +909,7 @@ impl Pin {
                                 || self.filters_changed()
                                 || !self.state.annotations.is_empty())
                         {
-                            let r = ui
-                                .button(if self.original { "效果" } else { "原图" })
+                            let r = liquid::button(ui, if self.original { "效果" } else { "原图" })
                                 .on_hover_text("按住查看原图；单击切换");
                             if r.is_pointer_button_down_on() {
                                 let time = ctx.input(|i| i.time);
@@ -965,7 +975,8 @@ impl Pin {
         }
         if let Some(id) = self.radius_editor {
             let mut done = false;
-            egui::Window::new("标注圆角")
+            let dialog = egui::Window::new("标注圆角")
+                .frame(liquid::dialog(&ctx.style()))
                 .id(Id::new((self.id, "radius-editor")))
                 .collapsible(false)
                 .resizable(false)
@@ -977,18 +988,22 @@ impl Pin {
                             / 2.;
                         ui.horizontal(|ui| {
                             ui.label("圆角");
-                            ui.add(
+                            liquid::numeric(
+                                ui,
                                 egui::DragValue::new(&mut radius)
                                     .range(0.0..=max)
                                     .suffix(" px"),
                             );
-                            done = ui.button("确定").clicked();
+                            done = liquid::button(ui, "确定").clicked();
                         });
                         a.radius = radius / self.size.x;
                     } else {
                         done = true;
                     }
                 });
+            if let Some(d) = dialog {
+                liquid::dialog_edge(ctx, &d.response);
+            }
             if done {
                 self.radius_editor = None;
                 self.record(None);
@@ -997,7 +1012,8 @@ impl Pin {
         if self.text_editor.is_some() {
             let mut commit = false;
             let mut cancel = false;
-            egui::Window::new("标注文字")
+            let dialog = egui::Window::new("标注文字")
+                .frame(liquid::dialog(&ctx.style()))
                 .id(Id::new((self.id, "text-editor")))
                 .collapsible(false)
                 .resizable(false)
@@ -1023,11 +1039,14 @@ impl Pin {
                             commit = true;
                         }
                         ui.horizontal(|ui| {
-                            commit |= ui.button("确定").clicked();
-                            cancel |= ui.button("取消").clicked();
+                            commit |= liquid::button(ui, "确定").clicked();
+                            cancel |= liquid::button(ui, "取消").clicked();
                         });
                     }
                 });
+            if let Some(d) = dialog {
+                liquid::dialog_edge(ctx, &d.response);
+            }
             if commit {
                 self.commit_text();
             }
@@ -1043,20 +1062,22 @@ impl Pin {
                 )
                 .order(egui::Order::Tooltip)
                 .show(ctx, |ui| {
-                    egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    let dialog = liquid::dialog(ui.style()).show(ui, |ui| {
                         if self.exporting {
                             ui.horizontal(|ui| {
                                 ui.spinner();
                                 ui.label("正在导出…");
                             });
-                        } else if ui.button(&self.status).clicked() {
+                        } else if liquid::button(ui, &self.status).clicked() {
                             self.status.clear();
                         }
                     });
+                    liquid::dialog_edge(ctx, &dialog.response);
                 });
         }
         self.resize_handles(ctx, card);
         self.popup_open |= ctx.memory(|memory| memory.any_popup_open());
+        self.apply_native_style(ctx);
         self.capture_viewport(ctx, false);
     }
     fn text_selection(&self, ctx: &egui::Context) -> std::ops::Range<usize> {
@@ -1101,7 +1122,10 @@ impl Pin {
     }
     fn context_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         if ui
-            .add_enabled(self.history.can_undo(), egui::Button::new("撤回 · Ctrl+Z"))
+            .add_enabled(
+                self.history.can_undo(),
+                liquid::widget(egui::Button::new("撤回 · Ctrl+Z"), Kind::Button),
+            )
             .clicked()
         {
             self.undo(false);
@@ -1110,7 +1134,7 @@ impl Pin {
         if ui
             .add_enabled(
                 self.history.can_redo(),
-                egui::Button::new("重做 · Ctrl+Shift+Z"),
+                liquid::widget(egui::Button::new("重做 · Ctrl+Shift+Z"), Kind::Button),
             )
             .clicked()
         {
@@ -1119,7 +1143,7 @@ impl Pin {
         }
         ui.separator();
         if self.image() {
-            if ui.button("复制处理前图片").clicked() {
+            if liquid::button(ui, "复制处理前图片").clicked() {
                 if let Some(im) = &self.source {
                     self.status = crate::platform::copy_image(im.width(), im.height(), im.as_raw())
                         .map(|_| "已复制原图".into())
@@ -1127,17 +1151,17 @@ impl Pin {
                 }
                 ui.close_menu();
             }
-            if ui.button("复制处理后图片").clicked() {
+            if liquid::button(ui, "复制处理后图片").clicked() {
                 self.export(ctx, "png", true);
                 ui.close_menu();
             }
-            if ui.button("图片调整").clicked() {
+            if liquid::button(ui, "图片调整").clicked() {
                 self.effects = true;
                 self.editing = true;
                 ui.close_menu();
             }
             for (name, extension) in [("导出 PNG…", "png"), ("导出 PSD…", "psd")] {
-                if ui.button(name).clicked() {
+                if liquid::button(ui, name).clicked() {
                     self.export(ctx, extension, false);
                     ui.close_menu();
                 }
@@ -1145,7 +1169,7 @@ impl Pin {
         } else {
             use egui::TextBuffer;
             let selection = self.text_selection(ctx);
-            if ui.button("复制").clicked() {
+            if liquid::button(ui, "复制").clicked() {
                 let text = if selection.is_empty() {
                     &self.state.text
                 } else {
@@ -1156,15 +1180,15 @@ impl Pin {
                     .unwrap_or_else(|e| e);
                 ui.close_menu();
             }
-            if ui.button("编辑文字").clicked() {
+            if liquid::button(ui, "编辑文字").clicked() {
                 self.select_text(ctx, selection.clone());
                 ui.close_menu();
             }
-            if ui.button("全选").clicked() {
+            if liquid::button(ui, "全选").clicked() {
                 self.select_text(ctx, 0..self.state.text.chars().count());
                 ui.close_menu();
             }
-            if ui.button("剪切").clicked() {
+            if liquid::button(ui, "剪切").clicked() {
                 if !selection.is_empty() {
                     match crate::platform::copy_text(self.state.text.char_range(selection)) {
                         Ok(()) => self.replace_text_selection(ctx, ""),
@@ -1173,7 +1197,7 @@ impl Pin {
                 }
                 ui.close_menu();
             }
-            if ui.button("粘贴").clicked() {
+            if liquid::button(ui, "粘贴").clicked() {
                 match crate::platform::clipboard_text() {
                     Ok(text) => self.replace_text_selection(
                         ctx,
@@ -1196,18 +1220,7 @@ impl Pin {
             .show(ctx, |ui| {
                 let bar =
                     Rect::from_min_size(pos2(8., card.bottom() + 8.), vec2(card.width(), 40.));
-                let bg = if self.light {
-                    Color32::from_rgb(248, 250, 255)
-                } else {
-                    Color32::from_rgb(36, 41, 54)
-                };
-                ui.painter().rect_filled(bar, 10., bg);
-                ui.painter().rect_stroke(
-                    bar,
-                    10.,
-                    Stroke::new(1., pin_border(self.light)),
-                    egui::StrokeKind::Inside,
-                );
+                liquid::panel(ui.painter(), bar, 14., !self.light);
                 ui.set_min_size(vec2(card.width(), 40.));
                 ui.add_space(6.5);
                 ui.spacing_mut().item_spacing.x = 3.;
@@ -1268,14 +1281,7 @@ impl Pin {
             .anchor(Align2::CENTER_BOTTOM, vec2(0., -56.))
             .order(egui::Order::Foreground)
             .show(ctx, |ui| {
-                egui::Frame::new()
-                    .fill(if self.light {
-                        Color32::from_rgb(248, 250, 255)
-                    } else {
-                        Color32::from_rgb(36, 41, 54)
-                    })
-                    .stroke(Stroke::new(1., pin_border(self.light)))
-                    .corner_radius(7.)
+                let dialog = liquid::dialog(ui.style())
                     .inner_margin(egui::Margin::symmetric(8, 6))
                     .show(ui, |ui| {
                         ui.set_max_width((ctx.screen_rect().width() - 40.).max(1.));
@@ -1283,17 +1289,19 @@ impl Pin {
                         ui.spacing_mut().interact_size.y = 25.;
                         ui.horizontal_wrapped(|ui| {
                             if matches!(a.tool, Tool::Rect | Tool::Ellipse | Tool::Line) {
-                                egui::ComboBox::from_id_salt("shape")
+                                let combo = egui::ComboBox::from_id_salt("shape")
                                     .selected_text(a.tool.label())
                                     .width(62.)
                                     .show_ui(ui, |ui| {
                                         for tool in [Tool::Rect, Tool::Ellipse, Tool::Line] {
-                                            ui.selectable_value(&mut a.tool, tool, tool.label());
+                                            liquid::choice(ui, &mut a.tool, tool, tool.label());
                                         }
                                     });
+                                liquid::outline(ui, &combo.response);
                             }
                             if a.tool != Tool::Mosaic {
-                                ui.color_edit_button_srgb(&mut a.color);
+                                let swatch = ui.color_edit_button_srgb(&mut a.color);
+                                liquid::outline(ui, &swatch);
                             }
                             if matches!(
                                 a.tool,
@@ -1308,7 +1316,8 @@ impl Pin {
                                 ui.label(if mosaic { "像素块" } else { "线宽" });
                                 let divisor = if mosaic { 4. } else { 1. };
                                 let mut width = a.stroke * card.width() * divisor;
-                                ui.add(
+                                liquid::numeric(
+                                    ui,
                                     egui::DragValue::new(&mut width)
                                         .range(if mosaic { 6.0..=128.0 } else { 1.0..=32.0 })
                                         .speed(1.),
@@ -1318,19 +1327,21 @@ impl Pin {
                             if matches!(a.tool, Tool::Text | Tool::Number) {
                                 ui.label("字号");
                                 let mut size = a.font_size * card.width();
-                                ui.add(
+                                liquid::numeric(
+                                    ui,
                                     egui::DragValue::new(&mut size).range(10.0..=96.0).speed(1.),
                                 );
                                 a.font_size = size / card.width();
                             }
                             if a.tool == Tool::Number {
                                 let mut manual = a.text_color.is_some();
-                                if ui.checkbox(&mut manual, "自选文字色").changed() {
+                                if liquid::toggle(ui, &mut manual, "自选文字色").changed() {
                                     a.text_color =
                                         if manual { Some([255, 255, 255]) } else { None };
                                 }
                                 if let Some(c) = &mut a.text_color {
-                                    ui.color_edit_button_srgb(c);
+                                    let swatch = ui.color_edit_button_srgb(c);
+                                    liquid::outline(ui, &swatch);
                                 }
                             }
                             if matches!(a.tool, Tool::Rect | Tool::Mosaic | Tool::Highlight) {
@@ -1343,7 +1354,8 @@ impl Pin {
                                     card.size().min_elem() / 2.
                                 };
                                 let mut radius = a.radius * card.width();
-                                ui.add(
+                                liquid::numeric(
+                                    ui,
                                     egui::DragValue::new(&mut radius).range(0.0..=max).speed(1.),
                                 );
                                 a.radius = radius / card.width();
@@ -1358,6 +1370,7 @@ impl Pin {
                             }
                         });
                     });
+                liquid::dialog_edge(ctx, &dialog.response);
             });
         if before != serde_json::to_string(&a).unwrap_or_default() {
             if selected.as_ref().is_none_or(|old| old.tool != a.tool) {
@@ -1683,187 +1696,179 @@ impl Pin {
                 .frame(egui::Frame::NONE.inner_margin(8.))
                 .show(ctx, |ui| {
                     let light = !ui.visuals().dark_mode;
-                    let bg = if light {
-                        Color32::from_rgb(248, 250, 255)
-                    } else {
-                        Color32::from_rgb(36, 41, 54)
-                    };
-                    egui::Frame::new()
-                        .fill(bg)
-                        .stroke(Stroke::new(
-                            1.,
-                            if light {
-                                pin_border(true)
+                    liquid::panel(ui.painter(), ui.max_rect(), 16., !light);
+                    egui::Frame::NONE.inner_margin(16.).show(ui, |ui| {
+                        ui.style_mut().override_font_id = Some(FontId::proportional(12.));
+                        ui.visuals_mut().override_text_color = Some(if light {
+                            Color32::from_rgb(36, 42, 56)
+                        } else {
+                            Color32::from_rgb(245, 247, 255)
+                        });
+                        ui.spacing_mut().interact_size = vec2(24., 24.);
+                        let widgets = &mut ui.visuals_mut().widgets;
+                        for visuals in [
+                            &mut widgets.inactive,
+                            &mut widgets.hovered,
+                            &mut widgets.active,
+                        ] {
+                            visuals.weak_bg_fill = Color32::TRANSPARENT;
+                            visuals.bg_fill = Color32::TRANSPARENT;
+                            visuals.bg_stroke = Stroke::new(
+                                1.,
+                                if light {
+                                    pin_border(true)
+                                } else {
+                                    pin_border(self.light)
+                                },
+                            );
+                        }
+                        ui.set_min_size(panel_size - vec2(48., 48.));
+                        ui.set_max_width(212.);
+                        ui.spacing_mut().item_spacing = vec2(6., 4.);
+                        ui.spacing_mut().slider_width = 212.;
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new(title).size(12.).strong());
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui
+                                        .add(liquid::widget(
+                                            egui::Button::new("×").small(),
+                                            Kind::Button,
+                                        ))
+                                        .on_hover_text("关闭调整")
+                                        .clicked()
+                                    {
+                                        self.effects = false;
+                                        self.editing = false;
+                                    }
+                                    if ui
+                                        .add(liquid::widget(
+                                            egui::Button::new("↺").small(),
+                                            Kind::Button,
+                                        ))
+                                        .on_hover_text("重置全部")
+                                        .clicked()
+                                    {
+                                        reset = true;
+                                        if image {
+                                            self.state.filters = Filters::default();
+                                        } else {
+                                            self.reset_text_effects();
+                                        }
+                                    }
+                                },
+                            );
+                        });
+                        ui.separator();
+                        ui.add_space(6.);
+                        ui.data_mut(|data| {
+                            data.insert_temp(
+                                Id::new("pin-effect-hue"),
+                                self.state.filters.hue as f32,
+                            )
+                        });
+                        if image {
+                            slider(
+                                ui,
+                                "亮度",
+                                &mut self.state.filters.brightness,
+                                -150.0..=150.0,
+                                0.,
+                            );
+                            let mut contrast = if self.state.filters.contrast < 0. {
+                                self.state.filters.contrast * 2.
                             } else {
-                                pin_border(self.light)
-                            },
-                        ))
-                        .corner_radius(14.)
-                        .inner_margin(16.)
-                        .show(ui, |ui| {
-                            ui.style_mut().override_font_id = Some(FontId::proportional(12.));
-                            ui.visuals_mut().override_text_color = Some(if light {
-                                Color32::from_rgb(36, 42, 56)
+                                self.state.filters.contrast
+                            };
+                            slider(ui, "对比度", &mut contrast, -100.0..=100.0, 0.);
+                            self.state.filters.contrast = if contrast < 0. {
+                                contrast / 2.
                             } else {
-                                Color32::from_rgb(245, 247, 255)
-                            });
-                            ui.spacing_mut().interact_size = vec2(24., 24.);
-                            let widgets = &mut ui.visuals_mut().widgets;
-                            for visuals in [
-                                &mut widgets.inactive,
-                                &mut widgets.hovered,
-                                &mut widgets.active,
-                            ] {
-                                visuals.weak_bg_fill = Color32::TRANSPARENT;
-                                visuals.bg_fill = Color32::TRANSPARENT;
-                                visuals.bg_stroke = Stroke::new(
-                                    1.,
-                                    if light {
-                                        pin_border(true)
-                                    } else {
-                                        pin_border(self.light)
-                                    },
+                                contrast
+                            };
+                            if self.state.filters.colorize {
+                                slider(
+                                    ui,
+                                    "饱和度",
+                                    &mut self.state.filters.colorize_saturation,
+                                    0.0..=100.0,
+                                    25.,
+                                );
+                            } else {
+                                slider(
+                                    ui,
+                                    "饱和度",
+                                    &mut self.state.filters.saturation,
+                                    -100.0..=100.0,
+                                    0.,
                                 );
                             }
-                            ui.set_min_size(panel_size - vec2(48., 48.));
-                            ui.set_max_width(212.);
-                            ui.spacing_mut().item_spacing = vec2(6., 4.);
-                            ui.spacing_mut().slider_width = 212.;
-                            ui.horizontal(|ui| {
-                                ui.label(egui::RichText::new(title).size(12.).strong());
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        if ui.small_button("×").on_hover_text("关闭调整").clicked()
-                                        {
-                                            self.effects = false;
-                                            self.editing = false;
-                                        }
-                                        if ui.small_button("↺").on_hover_text("重置全部").clicked()
-                                        {
-                                            reset = true;
-                                            if image {
-                                                self.state.filters = Filters::default();
-                                            } else {
-                                                self.reset_text_effects();
-                                            }
-                                        }
-                                    },
-                                );
-                            });
-                            ui.separator();
-                            ui.add_space(6.);
-                            ui.data_mut(|data| {
-                                data.insert_temp(
-                                    Id::new("pin-effect-hue"),
-                                    self.state.filters.hue as f32,
-                                )
-                            });
-                            if image {
-                                slider(
-                                    ui,
-                                    "亮度",
-                                    &mut self.state.filters.brightness,
-                                    -150.0..=150.0,
-                                    0.,
-                                );
-                                let mut contrast = if self.state.filters.contrast < 0. {
-                                    self.state.filters.contrast * 2.
-                                } else {
-                                    self.state.filters.contrast
-                                };
-                                slider(ui, "对比度", &mut contrast, -100.0..=100.0, 0.);
-                                self.state.filters.contrast = if contrast < 0. {
-                                    contrast / 2.
-                                } else {
-                                    contrast
-                                };
-                                if self.state.filters.colorize {
-                                    slider(
-                                        ui,
-                                        "饱和度",
-                                        &mut self.state.filters.colorize_saturation,
-                                        0.0..=100.0,
-                                        25.,
-                                    );
-                                } else {
-                                    slider(
-                                        ui,
-                                        "饱和度",
-                                        &mut self.state.filters.saturation,
-                                        -100.0..=100.0,
-                                        0.,
-                                    );
-                                }
-                                slider(
-                                    ui,
-                                    "曝光",
-                                    &mut self.state.filters.exposure,
-                                    -3.0..=3.0,
-                                    0.,
-                                );
-                                let mut hue = if self.state.filters.colorize {
-                                    self.state.filters.hue.rem_euclid(360.)
-                                } else {
-                                    self.state.filters.hue
-                                };
-                                let range = if self.state.filters.colorize {
-                                    0.0..=359.0
-                                } else {
-                                    -180.0..=180.0
-                                };
-                                effect_control_inner(
-                                    ui,
-                                    "色相",
-                                    &mut hue,
-                                    range,
-                                    0.,
-                                    "°",
-                                    Some(&mut self.state.filters.colorize),
-                                );
-                                self.state.filters.hue = if hue > 180. { hue - 360. } else { hue };
-                                let mut radius = self.state.radius as f64;
-                                effect_control(
-                                    ui,
-                                    "圆角",
-                                    &mut radius,
-                                    0.0..=self.size.min_elem() as f64 / 2.,
-                                    0.,
-                                    " px",
-                                );
-                                self.state.radius = radius as f32;
+                            slider(ui, "曝光", &mut self.state.filters.exposure, -3.0..=3.0, 0.);
+                            let mut hue = if self.state.filters.colorize {
+                                self.state.filters.hue.rem_euclid(360.)
                             } else {
-                                ui.add_space(3.);
-                                ui.label(egui::RichText::new("字号").size(12.));
-                                ui.add_space(3.);
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 8.;
-                                    if ui.add_sized([32., 30.], egui::Button::new("−")).clicked()
-                                    {
-                                        self.state.font_size =
-                                            font_step(self.state.font_size, false);
-                                    }
-                                    egui::Frame::new()
-                                        .stroke(ui.visuals().widgets.inactive.bg_stroke)
-                                        .corner_radius(6.)
-                                        .show(ui, |ui| {
-                                            ui.spacing_mut().item_spacing.x = 0.;
-                                            ui.horizontal(|ui| {
-                                                let font_response =
-                                                    font_size_input(ui, &mut self.state.font_size);
-                                                let popup_id = ui
-                                                    .make_persistent_id(Id::new("font-presets"))
-                                                    .with("popup");
-                                                if font_response.has_focus()
-                                                    && ui.input(|i| {
-                                                        i.modifiers.alt
-                                                            && i.key_pressed(Key::ArrowDown)
-                                                    })
-                                                {
-                                                    ui.memory_mut(|memory| {
-                                                        memory.open_popup(popup_id)
-                                                    });
-                                                }
+                                self.state.filters.hue
+                            };
+                            let range = if self.state.filters.colorize {
+                                0.0..=359.0
+                            } else {
+                                -180.0..=180.0
+                            };
+                            effect_control_inner(
+                                ui,
+                                "色相",
+                                &mut hue,
+                                range,
+                                0.,
+                                "°",
+                                Some(&mut self.state.filters.colorize),
+                            );
+                            self.state.filters.hue = if hue > 180. { hue - 360. } else { hue };
+                            let mut radius = self.state.radius as f64;
+                            effect_control(
+                                ui,
+                                "圆角",
+                                &mut radius,
+                                0.0..=self.size.min_elem() as f64 / 2.,
+                                0.,
+                                " px",
+                            );
+                            self.state.radius = radius as f32;
+                        } else {
+                            ui.add_space(3.);
+                            ui.label(egui::RichText::new("字号").size(12.));
+                            ui.add_space(3.);
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 8.;
+                                if ui
+                                    .add_sized(
+                                        [32., 30.],
+                                        liquid::widget(egui::Button::new("−"), Kind::Button),
+                                    )
+                                    .clicked()
+                                {
+                                    self.state.font_size = font_step(self.state.font_size, false);
+                                }
+                                egui::Frame::new()
+                                    .stroke(ui.visuals().widgets.inactive.bg_stroke)
+                                    .corner_radius(6.)
+                                    .show(ui, |ui| {
+                                        ui.spacing_mut().item_spacing.x = 0.;
+                                        ui.horizontal(|ui| {
+                                            let font_response =
+                                                font_size_input(ui, &mut self.state.font_size);
+                                            let popup_id = ui
+                                                .make_persistent_id(Id::new("font-presets"))
+                                                .with("popup");
+                                            if font_response.has_focus()
+                                                && ui.input(|i| {
+                                                    i.modifiers.alt && i.key_pressed(Key::ArrowDown)
+                                                })
+                                            {
+                                                ui.memory_mut(|memory| memory.open_popup(popup_id));
+                                            }
+                                            let combo =
                                                 egui::ComboBox::from_id_salt("font-presets")
                                                     .selected_text("")
                                                     .width(20.)
@@ -1892,77 +1897,87 @@ impl Pin {
                                                             20., 24., 28., 32., 36., 40., 44., 48.,
                                                             54., 60., 66., 72., 80., 88., 96.,
                                                         ] {
-                                                            ui.selectable_value(
+                                                            liquid::choice(
+                                                                ui,
                                                                 &mut self.state.font_size,
                                                                 n,
                                                                 format!("{n} px"),
                                                             );
                                                         }
                                                     });
-                                            });
+                                            liquid::outline(ui, &combo.response);
                                         });
-                                    if ui.add_sized([32., 30.], egui::Button::new("+")).clicked() {
-                                        self.state.font_size =
-                                            font_step(self.state.font_size, true);
-                                    }
-                                });
-                                ui.add_space(2.);
-                                ui.label(egui::RichText::new("背景颜色").size(12.));
-                                ui.add_space(-4.);
-                                egui::Frame::new()
-                                    .stroke(ui.visuals().widgets.inactive.bg_stroke)
-                                    .corner_radius(6.)
-                                    .inner_margin(4.)
-                                    .show(ui, |ui| {
-                                        ui.spacing_mut().interact_size =
-                                            vec2(ui.available_width(), 22.);
-                                        ui.color_edit_button_srgb(&mut self.state.background);
                                     });
-                                ui.add_space(4.);
-                                ui.label(egui::RichText::new("文字颜色").size(12.));
-                                ui.add_space(4.);
-                                ui.horizontal(|ui| {
-                                    let mut manual = self.state.foreground.is_some();
-                                    let before = manual;
-                                    let width =
-                                        ui.available_width() - if manual { 48. } else { 0. };
-                                    egui::ComboBox::from_id_salt("text-color-mode")
-                                        .selected_text(if manual {
-                                            "自选颜色"
-                                        } else {
-                                            "自动黑白"
-                                        })
-                                        .width(width)
-                                        .height(26.)
-                                        .show_ui(ui, |ui| {
-                                            ui.selectable_value(&mut manual, false, "自动黑白");
-                                            ui.selectable_value(&mut manual, true, "自选颜色");
-                                        });
-                                    if before != manual {
-                                        self.state.foreground =
-                                            if manual { Some([255, 255, 255]) } else { None };
-                                    }
-                                    if let Some(c) = &mut self.state.foreground {
-                                        ui.color_edit_button_srgb(c);
-                                    }
+                                if ui
+                                    .add_sized(
+                                        [32., 30.],
+                                        liquid::widget(egui::Button::new("+"), Kind::Button),
+                                    )
+                                    .clicked()
+                                {
+                                    self.state.font_size = font_step(self.state.font_size, true);
+                                }
+                            });
+                            ui.add_space(2.);
+                            ui.label(egui::RichText::new("背景颜色").size(12.));
+                            ui.add_space(-4.);
+                            egui::Frame::new()
+                                .stroke(ui.visuals().widgets.inactive.bg_stroke)
+                                .corner_radius(6.)
+                                .inner_margin(4.)
+                                .show(ui, |ui| {
+                                    ui.spacing_mut().interact_size =
+                                        vec2(ui.available_width(), 22.);
+                                    let swatch =
+                                        ui.color_edit_button_srgb(&mut self.state.background);
+                                    liquid::outline(ui, &swatch);
                                 });
-                                ui.add_space(4.);
-                                let mut blur = self.state.blur as f64;
-                                effect_control(ui, "背景模糊", &mut blur, 0.0..=48., 28., "");
-                                self.state.blur = blur as f32;
-                                let mut transparency = (100. - self.state.opacity * 100.) as f64;
-                                effect_control(
-                                    ui,
-                                    "透明度",
-                                    &mut transparency,
-                                    0.0..=100.,
-                                    22.,
-                                    "%",
-                                );
-                                self.state.opacity = 1. - transparency as f32 / 100.;
-                            }
-                        });
+                            ui.add_space(4.);
+                            ui.label(egui::RichText::new("文字颜色").size(12.));
+                            ui.add_space(4.);
+                            ui.horizontal(|ui| {
+                                let mut manual = self.state.foreground.is_some();
+                                let before = manual;
+                                let width = ui.available_width() - if manual { 48. } else { 0. };
+                                let combo = egui::ComboBox::from_id_salt("text-color-mode")
+                                    .selected_text(if manual {
+                                        "自选颜色"
+                                    } else {
+                                        "自动黑白"
+                                    })
+                                    .width(width)
+                                    .height(26.)
+                                    .show_ui(ui, |ui| {
+                                        liquid::choice(ui, &mut manual, false, "自动黑白");
+                                        liquid::choice(ui, &mut manual, true, "自选颜色");
+                                    });
+                                liquid::outline(ui, &combo.response);
+                                if before != manual {
+                                    self.state.foreground =
+                                        if manual { Some([255, 255, 255]) } else { None };
+                                }
+                                if let Some(c) = &mut self.state.foreground {
+                                    let swatch = ui.color_edit_button_srgb(c);
+                                    liquid::outline(ui, &swatch);
+                                }
+                            });
+                            ui.add_space(4.);
+                            let mut blur = self.state.blur as f64;
+                            effect_control(ui, "背景模糊", &mut blur, 0.0..=48., 28., "");
+                            self.state.blur = blur as f32;
+                            let mut transparency = (100. - self.state.opacity * 100.) as f64;
+                            effect_control(ui, "透明度", &mut transparency, 0.0..=100., 22., "%");
+                            self.state.opacity = 1. - transparency as f32 / 100.;
+                        }
+                    });
                 });
+            liquid::popup(
+                ctx,
+                &format!("QuickTool {title} · {}", self.id),
+                8.,
+                16.,
+                true,
+            );
             self.capture_viewport(ctx, true);
             self.popup_open |=
                 ctx.memory(|memory| memory.any_popup_open()) || ctx.wants_keyboard_input();
@@ -2196,7 +2211,11 @@ impl Pin {
     }
     fn apply_native_style(&mut self, ctx: &egui::Context) {
         #[cfg(windows)]
-        if !self.image() {
+        if self.image() {
+            if let Some(hwnd) = crate::platform::find_window(&pin_title(self.id)) {
+                crate::optics::register(ctx, hwnd, 0);
+            }
+        } else {
             let key = format!("{}:{}:{}", self.state.blur, self.state.radius, self.light);
             if key != self.native_style_key || self.backdrop.is_some() {
                 let title = pin_title(self.id)
@@ -2224,13 +2243,17 @@ impl Pin {
                     }
                     if let Some(backdrop) = &mut self.backdrop {
                         let dpi = ctx.pixels_per_point();
+                        crate::optics::register(ctx, hwnd as isize, backdrop.status().window);
                         if let Err(e) = backdrop.update(
                             true,
                             true,
                             !self.light,
                             self.state.blur,
                             (12. * dpi).round() as i32,
-                            12. * dpi,
+                            self.state.radius.clamp(
+                                0.,
+                                (ctx.screen_rect().size().min_elem() * 0.5 - 12.).max(0.),
+                            ) * dpi,
                         ) {
                             self.status = e;
                         }
@@ -2392,31 +2415,19 @@ fn pin_icon_button(
     } else {
         Color32::from_rgb(36, 42, 56)
     };
-    let bg = if selected || response.hovered() {
-        if ui.visuals().dark_mode {
-            Color32::from_rgb(38, 62, 92)
+    liquid::control(
+        ui,
+        &response,
+        rect,
+        rect.height() * 0.5,
+        if selected {
+            Kind::Selected
+        } else if framed {
+            Kind::Button
         } else {
-            Color32::from_rgb(211, 232, 255)
-        }
-    } else if framed {
-        if ui.visuals().dark_mode {
-            Color32::from_rgb(36, 41, 54)
-        } else {
-            Color32::from_rgb(248, 250, 255)
-        }
-    } else {
-        Color32::TRANSPARENT
-    };
-    ui.painter()
-        .rect_filled(rect, if framed { 8 } else { 5 }, bg);
-    if framed {
-        ui.painter().rect_stroke(
-            rect,
-            8,
-            Stroke::new(1., pin_border(!ui.visuals().dark_mode)),
-            egui::StrokeKind::Inside,
-        );
-    }
+            Kind::Quiet
+        },
+    );
     if let Some(icon) = icons.get(name) {
         ui.painter().image(
             icon.id(),
@@ -2500,7 +2511,7 @@ fn effect_control_inner(
                 ui.spacing_mut().interact_size = vec2(0., 18.);
                 ui.spacing_mut().button_padding = Vec2::ZERO;
                 if let Some(tint) = tint {
-                    ui.checkbox(tint, "着色");
+                    liquid::toggle(ui, tint, "着色");
                 }
                 ui.style_mut().override_font_id =
                     Some(FontId::new(11., egui::FontFamily::Name("Jura".into())));
@@ -2525,7 +2536,8 @@ fn effect_control_inner(
                     } else {
                         range.clone()
                     };
-                    let r = ui.add(
+                    let r = liquid::numeric(
+                        ui,
                         egui::DragValue::new(&mut shown)
                             .update_while_editing(false)
                             .range(display_range)
@@ -2979,12 +2991,16 @@ impl PinManager {
             ctx.show_viewport_immediate(id, builder, |ctx, class| {
                 if class == egui::ViewportClass::Embedded {
                     let mut open = pin.open;
-                    egui::Window::new("QuickTool Pin")
+                    let dialog = egui::Window::new("QuickTool Pin")
+                        .frame(liquid::dialog(&ctx.style()))
                         .id(Id::new(pin.id))
                         .open(&mut open)
                         .show(ctx, |ui| {
                             ui.label("当前渲染后端不支持独立窗口");
                         });
+                    if let Some(d) = dialog {
+                        liquid::dialog_edge(ctx, &d.response);
+                    }
                     pin.open = open;
                 } else {
                     pin.show(ctx);

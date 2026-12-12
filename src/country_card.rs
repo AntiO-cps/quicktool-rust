@@ -118,19 +118,7 @@ pub(super) fn show(
                 let response = ui
                     .interact(rect, ui.id().with((alpha, label)), Sense::click())
                     .native_tooltip("点击复制");
-                ui.painter().rect_filled(
-                    rect,
-                    0.,
-                    if response.hovered() {
-                        surface(ui, 0.075)
-                    } else {
-                        if ui.visuals().dark_mode {
-                            Color32::from_rgb(25, 29, 40)
-                        } else {
-                            Color32::from_rgb(246, 249, 255)
-                        }
-                    },
-                );
+                liquid::control(ui, &response, rect.shrink(2.), 10., Kind::Quiet);
                 ui.painter().text(
                     rect.left_center() + vec2(10., 0.),
                     Align2::LEFT_CENTER,
@@ -177,7 +165,13 @@ pub(super) fn show(
                     } else {
                         Button::new(RichText::new(label).size(10.))
                     };
-                    if ui.add(button.min_size(vec2(80., 28.))).clicked() {
+                    if ui
+                        .add(liquid::widget(
+                            button.min_size(vec2(80., 28.)),
+                            Kind::Button,
+                        ))
+                        .clicked()
+                    {
                         match system::copy_flag(alpha, kind) {
                             Ok(()) => app.message(format!("{label} 已复制")),
                             Err(error) => app.message(error),

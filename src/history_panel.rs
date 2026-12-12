@@ -116,29 +116,19 @@ fn button(
     } else {
         opacity
     };
-    let fill = if response.hovered() {
-        if dark {
-            blend(background, 135, 155, 255, 24)
-        } else {
-            blend(background, 100, 119, 220, 19)
-        }
-    } else if dark {
-        blend(background, 18, 22, 31, 41)
-    } else {
-        blend(background, 255, 255, 255, 92)
-    };
-    let stroke = if dark {
-        blend(background, 235, 241, 255, 24)
-    } else {
-        blend(background, 57, 75, 107, 31)
-    };
-    ui.painter().rect(
-        rect,
-        10,
-        self::opacity(background, fill, opacity),
-        Stroke::new(1., self::opacity(background, stroke, opacity)),
-        StrokeKind::Inside,
-    );
+    if opacity > 0. {
+        liquid::control(
+            ui,
+            &response,
+            rect,
+            rect.height() * 0.5,
+            if opacity < 1. {
+                Kind::Quiet
+            } else {
+                Kind::Button
+            },
+        );
+    }
     glyph(
         ui,
         icons,
@@ -491,17 +481,7 @@ impl QuickTool {
                 .interact(clear_rect, Id::new("history-clear"), Sense::click())
                 .on_hover_cursor(CursorIcon::PointingHand)
                 .native_tooltip("清空普通历史");
-            ui.painter().rect(
-                clear_rect,
-                10,
-                if clear_response.hovered() {
-                    hover_bg(ui)
-                } else {
-                    field_bg(ui)
-                },
-                Stroke::new(1., border_color(ui)),
-                StrokeKind::Inside,
-            );
+            liquid::control(ui, &clear_response, clear_rect, 17., Kind::Button);
             glyph(
                 ui,
                 &self.icons,

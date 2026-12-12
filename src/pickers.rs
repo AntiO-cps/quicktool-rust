@@ -1,5 +1,6 @@
 //! Pure Rust counterparts of Chromium's datetime-local and color input popovers.
 use eframe::egui::{self, *};
+use quicktool_rust::liquid::{self, Kind};
 use time::{Date, Duration, Month, OffsetDateTime};
 
 const BG: Color32 = Color32::from_rgb(59, 59, 59);
@@ -25,25 +26,14 @@ fn hit(
     selected: bool,
 ) -> Response {
     let r = ui.interact(rect, ui.id().with(key), Sense::click());
-    if selected {
-        ui.painter().rect_filled(rect, 0, BLUE);
-        ui.painter()
-            .rect_stroke(rect.shrink(0.5), 0, Stroke::new(1., FG), StrokeKind::Inside);
-    } else if r.hovered() {
-        ui.painter()
-            .rect_stroke(rect.shrink(0.5), 0, Stroke::new(1., FG), StrokeKind::Inside);
-    }
-    text(
+    liquid::control(
         ui,
-        rect,
-        label,
-        12.,
-        if selected {
-            Color32::from_rgb(35, 35, 35)
-        } else {
-            FG
-        },
+        &r,
+        rect.shrink(1.5),
+        10.,
+        if selected { Kind::Accent } else { Kind::Quiet },
     );
+    text(ui, rect, label, 12., FG);
     r
 }
 fn calendar_action(ui: &mut Ui, rect: Rect, key: &str, label: &str) -> Response {
@@ -122,6 +112,7 @@ fn popup(
         |child, _| {
             child.input_mut(|i| i.events.extend(events.clone()));
             paint(child);
+            liquid::popup(child, title, 0., 16., topmost);
             if let Some(path) = std::env::args_os()
                 .skip_while(|a| a != "--picker-screenshot")
                 .nth(1)
@@ -317,7 +308,7 @@ impl DatePicker {
             .show(ctx, |ui| {
                 let (rect, _) = ui.allocate_exact_size(vec2(336., 283.2), Sense::hover());
                 ui.set_clip_rect(rect);
-                ui.painter().rect_filled(rect, 0, BG);
+                liquid::panel(ui.painter(), rect, 16., true);
                 let p = rect.min;
                 let calendar = Rect::from_min_size(p, vec2(217., 283.2));
                 ui.painter().line_segment(
@@ -325,14 +316,16 @@ impl DatePicker {
                     Stroke::new(1., Color32::from_gray(180)),
                 );
                 let title = Rect::from_min_size(p + vec2(10., 8.), vec2(119., 30.));
+                let month_response = ui.interact(title, ui.id().with("month"), Sense::click());
+                liquid::control(ui, &month_response, title, 12., Kind::Button);
                 ui.painter().text(
-                    title.left_center(),
+                    title.left_center() + vec2(8., 0.),
                     Align2::LEFT_CENTER,
                     format!("{year}年{:02}月", month as u8),
                     font(12.),
                     FG,
                 );
-                let arrow = p + vec2(82., 22.);
+                let arrow = title.right_center() - vec2(12., 0.);
                 ui.painter().add(Shape::convex_polygon(
                     vec![
                         arrow + vec2(-3., -2.),
@@ -342,14 +335,13 @@ impl DatePicker {
                     FG,
                     Stroke::NONE,
                 ));
-                if ui
-                    .interact(title, ui.id().with("month"), Sense::click())
-                    .clicked()
-                {
+                if month_response.clicked() {
                     self.month_menu = !self.month_menu;
                 }
                 for (back, x) in [(true, 145.), (false, 177.)] {
                     let r = Rect::from_min_size(p + vec2(x, 8.), vec2(24., 30.));
+                    let nav = ui.interact(r, ui.id().with(back), Sense::click());
+                    liquid::control(ui, &nav, r, 12., Kind::Button);
                     let center = r.center();
                     let direction = if back { -1. } else { 1. };
                     ui.painter().line_segment(
@@ -364,7 +356,7 @@ impl DatePicker {
                         [center + vec2(0., direction * 7.), center + vec2(6., 0.)],
                         Stroke::new(1., FG),
                     );
-                    if ui.interact(r, ui.id().with(back), Sense::click()).clicked() {
+                    if nav.clicked() {
                         let number = (year * 12 + month as i32 - 1 + if back { -1 } else { 1 })
                             .clamp(12, 119999);
                         year = number.div_euclid(12);
@@ -621,21 +613,7 @@ fn color_panel_at(
         .show(ctx, |ui| {
             let (rect, _) = ui.allocate_exact_size(vec2(360., 444.4), Sense::hover());
             let p = rect.min;
-            ui.painter().rect_filled(
-                rect,
-                16,
-                if ui.visuals().dark_mode {
-                    Color32::from_rgb(17, 21, 30)
-                } else {
-                    Color32::from_rgb(248, 250, 255)
-                },
-            );
-            ui.painter().rect_stroke(
-                rect,
-                16,
-                Stroke::new(0.8, Color32::from_white_alpha(30)),
-                StrokeKind::Inside,
-            );
+            liquid::panel(ui.painter(), rect, 16., ui.visuals().dark_mode);
             let swatch = color([rgba[0], rgba[1], rgba[2]]);
             let preview = Rect::from_min_size(p + vec2(12.8, 11.8), vec2(25., 25.));
             ui.painter().rect_filled(preview, 8, swatch);
@@ -654,12 +632,7 @@ fn color_panel_at(
             );
             let close = Rect::from_min_size(p + vec2(317.2, 7.8), vec2(34., 34.));
             let response = ui.interact(close, ui.id().with("close"), Sense::click());
-            ui.painter().rect_stroke(
-                close,
-                10,
-                Stroke::new(0.8, Color32::from_white_alpha(30)),
-                StrokeKind::Inside,
-            );
+            liquid::control(ui, &response, close, 17., Kind::Button);
             for direction in [-1., 1.] {
                 ui.painter().line_segment(
                     [
@@ -680,20 +653,12 @@ fn color_panel_at(
                 );
             }
             let color_button = Rect::from_min_size(p + vec2(11.8, 63.8), vec2(38., 34.));
-            ui.painter()
-                .rect_filled(color_button, 9, Color32::from_white_alpha(10));
-            ui.painter().rect_stroke(
-                color_button,
-                9,
-                Stroke::new(0.8, Color32::from_white_alpha(30)),
-                StrokeKind::Inside,
-            );
+            let swatch_response =
+                ui.interact(color_button, ui.id().with("native-color"), Sense::click());
+            liquid::control(ui, &swatch_response, color_button, 12., Kind::Button);
             ui.painter()
                 .rect_filled(color_button.shrink2(vec2(5., 7.)), 0, swatch);
-            if ui
-                .interact(color_button, ui.id().with("native-color"), Sense::click())
-                .clicked()
-            {
+            if swatch_response.clicked() {
                 native.open = !native.open;
             }
             ui.painter().text(
@@ -755,10 +720,7 @@ fn color_panel_at(
                                     vec2(ui.available_width(), 34.),
                                     Sense::click(),
                                 );
-                                if response.hovered() {
-                                    ui.painter()
-                                        .rect_filled(r, 9, Color32::from_white_alpha(12));
-                                }
+                                liquid::control(ui, &response, r.shrink(1.5), 10., Kind::Quiet);
                                 ui.painter().text(
                                     r.left_center() + vec2(8., 0.),
                                     Align2::LEFT_CENTER,
@@ -838,14 +800,8 @@ impl ColorPicker {
                 }
                 let (rect, _) = ui.allocate_exact_size(vec2(234., 252.), Sense::hover());
                 let p = rect.min;
-                ui.painter().rect_filled(rect, 0, BG);
-                ui.painter().rect_stroke(
-                    rect,
-                    0,
-                    Stroke::new(1., Color32::from_gray(130)),
-                    StrokeKind::Inside,
-                );
-                let sv = Rect::from_min_size(p + vec2(1., 1.), vec2(232., 137.));
+                liquid::panel(ui.painter(), rect, 14., true);
+                let sv = Rect::from_min_size(p + vec2(8., 8.), vec2(218., 130.));
                 let mut mesh = egui::Mesh::default();
                 for y in 0..=24 {
                     for x in 0..=24 {
@@ -920,6 +876,8 @@ impl ColorPicker {
                 ui.painter()
                     .circle_filled(p + vec2(59., 162.), 16., color(hsv_rgb(hsv)));
                 let eyedrop = Rect::from_min_size(p + vec2(8., 148.), vec2(30., 28.));
+                let eye = ui.interact(eyedrop, ui.id().with("eyedropper"), Sense::click());
+                liquid::control(ui, &eye, eyedrop, 14., Kind::Button);
                 let center = eyedrop.center();
                 ui.painter().line_segment(
                     [center + vec2(-5., 5.), center + vec2(5., -5.)],
@@ -933,10 +891,7 @@ impl ColorPicker {
                     [center + vec2(-7., 7.), center + vec2(-5., 5.)],
                     Stroke::new(1., FG),
                 );
-                if ui
-                    .interact(eyedrop, ui.id().with("eyedropper"), Sense::click())
-                    .clicked()
-                {
+                if eye.clicked() {
                     self.eyedrop_requested = true;
                 }
                 let rgb = hsv_rgb(hsv);

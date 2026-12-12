@@ -2,6 +2,12 @@
 
 原生 Rust 重写工程，分支 `codex/rust-rewrite`。当前仍在迁移，尚未满足全部 UI、交互一致性要求。
 
+## 液态玻璃
+
+Windows 版默认开启「设置 → 实时桌面折射」。程序使用 DXGI 在本机获取桌面帧，仅将窗口覆盖区域的背景传给绘制层。纹理只用于内存中的实时渲染，不保存或上传。圆角轮廓按距离改变采样位置，RGB 三个通道分别偏移，文字与图标单独绘制。实现参考 [Atrium 的背景获取](https://github.com/wynter-yaxley/atrium-desktop/blob/main/native/core/render/capture.cpp) 和 [玻璃着色器](https://github.com/wynter-yaxley/atrium-desktop/blob/main/native/core/render/shaders/glass.hlsl)。
+
+为防止窗口重复映入自身，实时采样会让 QuickTool 窗口从部分截图、录屏和屏幕共享中消失。需要展示窗口时关闭「实时桌面折射」并保存。禁用或无法采样时保留系统磨砂、高光与阴影。跨屏窗口、旋转屏幕及不支持桌面复制的会话可能触发此回退。
+
 ## 运行
 
 需要 Rust 与 Windows MSVC 工具链。首次构建需要下载 Cargo 依赖。
@@ -28,7 +34,7 @@ SHA256。CI 由 `.github/workflows/build-rust-macos.yml`（macos-14）自动构�
 `cargo zigbuild --target aarch64-apple-darwin` 已验证全部 Rust 源与 bundled SQLite
 C 依赖编译通过。与原版一致性数据见 [一致性报告](docs/parity-report-alpha39.md)。
 
-安装包位于 `releases/QuickTool-Rust-Setup-0.6.0-alpha.44-x64.exe`，旁边提供 SHA256 校验文件。默认安装到当前用户的 `LocalAppData/Programs/QuickTool Rust`，创建快捷方式及卸载入口；卸载保留设置和历史。
+安装包位于 `releases/QuickTool-Rust-Setup-0.6.0-alpha.45-x64.exe`，旁边提供 SHA256 校验文件。默认安装到当前用户的 `LocalAppData/Programs/QuickTool Rust`，创建快捷方式及卸载入口；卸载保留设置和历史。
 
 使用已有 NSIS 编译器生成安装包：`./scripts/Build-Installer.ps1 -MakeNsis PATH_TO_MAKENSIS -Offline`。已有可移植目录时可添加 `-SkipPortableBuild`；脚本会先核验目录内 SHA256 清单。
 

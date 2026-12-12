@@ -30,7 +30,8 @@ mod search_layout_probe;
 mod summon_probe;
 #[path = "widgets.rs"]
 mod widgets;
-use eframe::egui::{epaint::Shadow, *};
+use eframe::egui::*;
+use quicktool_rust::liquid::{self, Kind};
 use quicktool_rust::{
     core::ResultItem, index, modules, pins::PinManager, platform, storage::Store, system, tools,
 };
@@ -464,13 +465,6 @@ fn surface_soft_bg(ui: &Ui) -> Color32 {
         glow::tint([30, 42, 64], 0.07)
     }
 }
-fn hover_bg(ui: &Ui) -> Color32 {
-    if ui.visuals().dark_mode {
-        glow::tint([235, 243, 255], 0.18)
-    } else {
-        glow::tint([30, 42, 64], 0.12)
-    }
-}
 fn setting_title(text: impl Into<String>, size: f32) -> RichText {
     RichText::new(text).font(FontId::new(size, FontFamily::Name("UiSetting".into())))
 }
@@ -492,20 +486,19 @@ fn accent_checkbox(ui: &mut Ui, checked: &mut bool) -> Response {
         *checked = !*checked;
         response.mark_changed();
     }
+    liquid::control(
+        ui,
+        &response,
+        rect,
+        5.,
+        if *checked { Kind::Accent } else { Kind::Button },
+    );
     let painter = ui.painter();
     if *checked {
-        painter.rect_filled(rect, CornerRadius::same(4), accent_color(ui));
         let center = rect.center();
         let check = Stroke::new(1.8, Color32::WHITE);
         painter.line_segment([center + vec2(-3.4, 0.4), center + vec2(-1.1, 2.8)], check);
         painter.line_segment([center + vec2(-1.1, 2.8), center + vec2(3.8, -3.0)], check);
-    } else {
-        painter.rect_stroke(
-            rect,
-            CornerRadius::same(4),
-            Stroke::new(1.5, weak_color(ui)),
-            StrokeKind::Inside,
-        );
     }
     response
 }
@@ -515,18 +508,7 @@ fn soft_button(ui: &mut Ui, label: &str) -> Response {
     let galley = ui.painter().layout_no_wrap(label.into(), font, color);
     let size = vec2(galley.size().x + 20., 34.);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    let fill = if response.hovered() {
-        hover_bg(ui)
-    } else {
-        Color32::TRANSPARENT
-    };
-    ui.painter().rect(
-        rect,
-        CornerRadius::same(10),
-        fill,
-        Stroke::NONE,
-        StrokeKind::Inside,
-    );
+    liquid::control(ui, &response, rect, 17., Kind::Button);
     ui.painter().galley(
         rect.left_top() + vec2(10., (rect.height() - galley.size().y) / 2.),
         galley,
@@ -540,12 +522,7 @@ fn primary_button(ui: &mut Ui, label: &str) -> Response {
     let galley = ui.painter().layout_no_wrap(label.into(), font, text_color);
     let size = vec2(galley.size().x + 28., 34.);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    let fill = if response.hovered() {
-        Color32::from_rgb(0, 94, 192)
-    } else {
-        Color32::from_rgb(0, 104, 209)
-    };
-    ui.painter().rect_filled(rect, 10, fill);
+    liquid::control(ui, &response, rect, 17., Kind::Accent);
     ui.painter().galley(
         rect.left_top() + vec2(14., (rect.height() - galley.size().y) / 2.),
         galley,
@@ -719,6 +696,7 @@ pub struct QuickTool {
     result_height: f32,
     result_scroll: f32,
     screenshot: Option<std::path::PathBuf>,
+    capture_mode: bool,
     screenshot_sent: bool,
     screenshot_requested: Option<Instant>,
     probe: Option<Probe>,
@@ -1129,6 +1107,8 @@ impl QuickTool {
             result_height: 220.,
             result_scroll: 0.,
             screenshot: screenshot.clone(),
+            capture_mode: std::env::args()
+                .any(|arg| arg == "--screenshot" || arg.ends_with("-screenshot")),
             screenshot_sent: false,
             screenshot_requested: None,
             interaction_probe,
@@ -1383,17 +1363,10 @@ impl QuickTool {
         } else {
             Button::new(label)
         };
-        ui.add(
-            button
-                .min_size(vec2(42., 42.))
-                .corner_radius(21)
-                .stroke(Stroke::NONE)
-                .fill(if active {
-                    selected_surface(ui)
-                } else {
-                    surface_soft_bg(ui)
-                }),
-        )
+        ui.add(liquid::widget(
+            button.min_size(vec2(42., 42.)),
+            if active { Kind::Selected } else { Kind::Button },
+        ))
         .native_tooltip(label)
     }
     fn icon_button_compact(&self, ui: &mut Ui, key: &str, label: &str) -> Response {
@@ -1406,13 +1379,10 @@ impl QuickTool {
         } else {
             Button::new(label)
         };
-        ui.add(
-            button
-                .min_size(vec2(34., 34.))
-                .corner_radius(17)
-                .stroke(Stroke::NONE)
-                .fill(surface_soft_bg(ui)),
-        )
+        ui.add(liquid::widget(
+            button.min_size(vec2(34., 34.)),
+            Kind::Button,
+        ))
         .native_tooltip(label)
     }
     // Original .panel-head: icon tile, strong title, weak subtitle, right actions.
@@ -3736,7 +3706,7 @@ impl QuickTool {
                         Button::new("×")
                     };
                     close = ui
-                        .add_sized([20., 20.], button.frame(false))
+                        .add_sized([20., 20.], liquid::widget(button, Kind::Button))
                         .native_tooltip(&format!("退出 {label}"))
                         .clicked();
                 });
@@ -3757,7 +3727,7 @@ impl QuickTool {
         } else {
             Button::new("▦")
         };
-        ui.add_sized([30., 30.], button.corner_radius(8).fill(surface(ui, 0.045)))
+        ui.add_sized([30., 30.], liquid::widget(button, Kind::Button))
             .native_tooltip("选择日期和时间")
     }
     fn topbar(&mut self, ui: &mut Ui, ctx: &Context) {
@@ -3798,7 +3768,13 @@ impl QuickTool {
                                         ui.add(
                                             Label::new(RichText::new(name).size(10.)).truncate(),
                                         );
-                                        if ui.small_button("×").native_tooltip("移除图片").clicked()
+                                        if ui
+                                            .add(liquid::widget(
+                                                Button::new("×").small(),
+                                                Kind::Button,
+                                            ))
+                                            .native_tooltip("移除图片")
+                                            .clicked()
                                         {
                                             remove = true;
                                         }
@@ -3939,17 +3915,17 @@ impl QuickTool {
                 vec2(64., 30.),
             );
             let response = ui.interact(rect, ui.id().with(("tab", i)), Sense::click());
-            if self.tab == i {
-                ui.painter().rect_filled(rect, 9, selected_surface(ui));
-                ui.painter().rect_stroke(
-                    rect,
-                    9,
-                    Stroke::new(0.8, Color32::from_rgba_unmultiplied(155, 188, 255, 40)),
-                    StrokeKind::Inside,
-                );
-            } else if response.hovered() {
-                ui.painter().rect_filled(rect, 9, surface(ui, 0.05));
-            }
+            liquid::control(
+                ui,
+                &response,
+                rect,
+                15.,
+                if self.tab == i {
+                    Kind::Selected
+                } else {
+                    Kind::Quiet
+                },
+            );
             let tint = if self.tab == i {
                 ui.visuals().text_color()
             } else {
@@ -4828,28 +4804,7 @@ impl QuickTool {
                                 };
                                 let (rect, response) =
                                     ui.allocate_exact_size(vec2(220., 40.), Sense::click());
-                                let dark = ui.visuals().dark_mode;
-                                let (fill, stroke) = if self.recording_shortcut {
-                                    (
-                                        if dark {
-                                            Color32::from_rgba_unmultiplied(120, 160, 240, 24)
-                                        } else {
-                                            Color32::from_rgba_unmultiplied(105, 125, 232, 24)
-                                        },
-                                        Stroke::new(1., accent_color(ui)),
-                                    )
-                                } else if response.hovered() {
-                                    (hover_bg(ui), Stroke::new(1., border_color(ui)))
-                                } else {
-                                    (field_bg(ui), Stroke::new(1., border_color(ui)))
-                                };
-                                ui.painter().rect(
-                                    rect,
-                                    CornerRadius::same(10),
-                                    fill,
-                                    stroke,
-                                    StrokeKind::Inside,
-                                );
+                                liquid::control(ui,&response,rect,15.,if self.recording_shortcut {Kind::Selected} else {Kind::Button});
                                 if let Some(texture) = self.icons.get("mdi:keyboard-outline") {
                                     ui.painter().image(
                                         texture.id(),
@@ -5089,6 +5044,10 @@ impl QuickTool {
                         }
                     },
                 );
+                setting_row(ui,"实时桌面折射","采样窗口下方的背景。开启后，部分录屏和屏幕共享会看不到本窗口。",|ui|{
+                    let mut enabled=self.draft["desktopRefraction"].as_bool().unwrap_or(true);
+                    if accent_checkbox(ui,&mut enabled).changed(){self.draft["desktopRefraction"]=enabled.into();}
+                });
                 setting_row(ui, "玻璃透明度", "向右更透明", |ui| {
                     let mut v = 1. - self.draft["glassOpacity"].as_f64().unwrap_or(0.62);
                     ui.visuals_mut().selection.bg_fill = accent_color(ui);
@@ -5912,7 +5871,8 @@ impl eframe::App for QuickTool {
             Color32::from_rgb(31, 78, 138)
         };
         visuals.widgets.inactive.corner_radius = CornerRadius::same(4);
-        visuals.window_shadow = Shadow::NONE;
+        visuals.window_shadow = liquid::shadow(!light, true);
+        visuals.popup_shadow = liquid::shadow(!light, true);
         visuals.widgets.noninteractive.bg_stroke = Stroke::new(
             1.,
             if light {
@@ -6014,23 +5974,6 @@ impl eframe::App for QuickTool {
             ctx.send_viewport_cmd(ViewportCommand::Visible(true));
         }
         self.last_height = self.motion.visual;
-        let backdrop_error = self.backdrop.as_mut().and_then(|glass| {
-            glass
-                .update_clipped(
-                    self.main_visible,
-                    effective_topmost,
-                    !light,
-                    blur as f32,
-                    0,
-                    radius_px as f32,
-                    Some((self.motion.visual * ctx.pixels_per_point()).round() as i32),
-                )
-                .err()
-        });
-        if let Some(error) = backdrop_error {
-            self.backdrop = None;
-            self.message(format!("背景模糊已停止：{error}"));
-        }
         ctx.style_mut(|style| {
             style.spacing.item_spacing = vec2(8., 5.);
             style.spacing.scroll.floating = false;
@@ -6128,17 +6071,18 @@ impl eframe::App for QuickTool {
         widgets::show_tooltip(ctx, self.glow.owner, effective_topmost, self.main_visible);
         let glow = visual["glowStrength"].as_f64().unwrap_or(0.55) as f32;
         if self.confirm_discard {
-            Window::new("放弃设置修改？")
+            let dialog = Window::new("放弃设置修改？")
+                .frame(liquid::dialog(&ctx.style()))
                 .collapsible(false)
                 .resizable(false)
                 .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
                 .show(ctx, |ui| {
                     ui.label("尚有未保存的设置修改。");
                     ui.horizontal(|ui| {
-                        if ui.button("继续编辑").clicked() {
+                        if liquid::button(ui, "继续编辑").clicked() {
                             self.confirm_discard = false;
                         }
-                        if ui.button("放弃修改").clicked() {
+                        if liquid::button(ui, "放弃修改").clicked() {
                             self.restore_shortcut();
                             self.draft = self.store.settings.clone();
                             self.confirm_discard = false;
@@ -6148,18 +6092,47 @@ impl eframe::App for QuickTool {
                         }
                     });
                 });
+            if let Some(d) = dialog {
+                liquid::dialog_edge(ctx, &d.response);
+            }
         }
         if let Some((text, start)) = &self.toast {
             if start.elapsed() < Duration::from_secs(2) {
                 Area::new(Id::new("toast"))
                     .anchor(Align2::CENTER_BOTTOM, [0., -8.])
                     .show(ctx, |ui| {
-                        Frame::popup(ui.style()).show(ui, |ui| {
+                        let dialog = liquid::dialog(ui.style()).show(ui, |ui| {
                             ui.label(text);
                         });
+                        liquid::dialog_edge(ctx, &dialog.response);
                     });
                 ctx.request_repaint_after(Duration::from_millis(100));
             }
+        }
+        #[cfg(windows)]
+        if self.main_visible && self.screenshot.is_none() {
+            liquid::register(
+                ctx,
+                self.glow.owner,
+                self.backdrop.as_ref().map_or(0, |g| g.status().window),
+            );
+        }
+        let backdrop_error = self.backdrop.as_mut().and_then(|glass| {
+            glass
+                .update_clipped(
+                    self.main_visible,
+                    effective_topmost,
+                    !light,
+                    blur as f32,
+                    0,
+                    radius_px as f32,
+                    Some((self.motion.visual * ctx.pixels_per_point()).round() as i32),
+                )
+                .err()
+        });
+        if let Some(error) = backdrop_error {
+            self.backdrop = None;
+            self.message(format!("背景模糊已停止：{error}"));
         }
         self.pins.set_shortcut_recording(self.recording_shortcut);
         self.pins.configure(light, blur as f32, opacity);
@@ -6195,6 +6168,12 @@ impl eframe::App for QuickTool {
             self.native_color.open = false;
             pickers::close_detached(ctx);
         }
+        liquid::finish_popups();
+        #[cfg(windows)]
+        liquid::finish(
+            ctx,
+            visual["desktopRefraction"].as_bool().unwrap_or(true) && !self.capture_mode,
+        );
         self.probe_tick(ctx, height);
         if let Some(path) = self.screenshot.clone() {
             ctx.request_repaint_after(Duration::from_millis(100));

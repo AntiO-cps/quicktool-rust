@@ -1,5 +1,6 @@
 //! Detached native setting menus. Selection is applied by the owning settings transaction.
 use eframe::egui::*;
+use quicktool_rust::liquid::{self, Kind};
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
 
@@ -134,25 +135,14 @@ pub fn show_tooltip(ctx: &Context, owner: isize, topmost: bool, visible: bool) {
             }),
         |tooltip_ctx, _| {
             let painter = tooltip_ctx.layer_painter(LayerId::background());
-            painter.rect(
+            liquid::panel(
+                &painter,
                 Rect::from_min_max(pos2(4., 4.), pos2(size.x - 4., size.y - 4.)),
-                CornerRadius::same(7),
-                if dark {
-                    Color32::from_rgb(37, 42, 53)
-                } else {
-                    Color32::from_rgb(248, 250, 255)
-                },
-                Stroke::new(
-                    1.,
-                    if dark {
-                        Color32::from_rgb(75, 85, 107)
-                    } else {
-                        Color32::from_rgb(194, 201, 217)
-                    },
-                ),
-                StrokeKind::Inside,
+                10.,
+                dark,
             );
             painter.galley(pos2(14., 11.), galley.clone(), color);
+            liquid::popup(tooltip_ctx, "QuickTool Rust · Tooltip", 4., 10., topmost);
         },
     );
     #[cfg(windows)]
@@ -247,17 +237,7 @@ pub fn select(ui: &mut Ui, draft: &mut Value, key: &str, options: &[(&str, &str)
     } else {
         Color32::from_rgb(39, 47, 62)
     };
-    ui.painter().rect(
-        rect,
-        CornerRadius::same(10),
-        if response.hovered() {
-            super::hover_bg(ui)
-        } else {
-            super::field_bg(ui)
-        },
-        Stroke::new(1., super::border_color(ui)),
-        StrokeKind::Inside,
-    );
+    liquid::control(ui, &response, rect, 14., Kind::Button);
     ui.painter().text(
         rect.left_center() + vec2(12., 0.),
         Align2::LEFT_CENTER,
@@ -442,25 +422,9 @@ pub fn show(ctx: &Context, owner: isize, topmost: bool) {
         |menu_ctx, _| {
             menu_ctx.set_style((*ctx.style()).clone());
             CentralPanel::default()
-                .frame(
-                    Frame::new()
-                        .fill(if dark {
-                            Color32::from_rgb(22, 27, 37)
-                        } else {
-                            Color32::from_rgb(249, 251, 255)
-                        })
-                        .corner_radius(10)
-                        .stroke(Stroke::new(
-                            1.,
-                            if dark {
-                                Color32::from_rgb(54, 62, 81)
-                            } else {
-                                Color32::from_rgb(210, 220, 237)
-                            },
-                        ))
-                        .inner_margin(5),
-                )
+                .frame(Frame::NONE.inner_margin(5))
                 .show(menu_ctx, |ui| {
+                    liquid::panel(ui.painter(), menu_ctx.screen_rect(), 12., dark);
                     ui.spacing_mut().item_spacing.y = 0.;
                     for (index, (option, label)) in options.iter().enumerate() {
                         if option.starts_with("!sep") {
@@ -478,17 +442,17 @@ pub fn show(ctx: &Context, owner: isize, topmost: bool) {
                                 Sense::hover()
                             },
                         );
-                        if response.hovered() || highlighted == index {
-                            ui.painter().rect_filled(
-                                rect,
-                                CornerRadius::same(6),
-                                if dark {
-                                    Color32::from_rgb(37, 45, 63)
-                                } else {
-                                    Color32::from_rgb(227, 235, 252)
-                                },
-                            );
-                        }
+                        liquid::control(
+                            ui,
+                            &response,
+                            rect.shrink(1.5),
+                            10.,
+                            if highlighted == index {
+                                Kind::Selected
+                            } else {
+                                Kind::Quiet
+                            },
+                        );
                         let (label, hint) = label.split_once('\t').unwrap_or((label, ""));
                         let color = if enabled {
                             ui.visuals().text_color()
@@ -533,6 +497,7 @@ pub fn show(ctx: &Context, owner: isize, topmost: bool) {
             if menu_ctx.input(|input| input.key_pressed(Key::Escape)) {
                 open = false;
             }
+            liquid::popup(menu_ctx, "QuickTool Rust · Select", 0., 12., topmost);
             if let Some(path) = &qa_path {
                 ctx.request_repaint_after(std::time::Duration::from_millis(16));
                 menu_ctx.request_repaint_after(std::time::Duration::from_millis(16));
