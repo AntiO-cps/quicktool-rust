@@ -536,3 +536,37 @@
 - 未完成：无
 - 未验证：其他 DPI 下的实窗效果。
 - 风险：无
+
+## 为对话框和按钮实现液态玻璃材质
+
+| 字段 | 内容 |
+| --- | --- |
+| 状态 | 已完成 |
+| 时间 | 2026-12-13T03:41:15+08:00 → 2026-12-13T04:09:08+08:00 |
+| 最后更新 | 2026-12-13T04:09:08+08:00 |
+| Git | codex/rust-rewrite · 6604b31 → 5d8dd55 |
+
+### 目标
+参考 Atrium 的光学效果，统一 Rust 自绘对话框与按钮的折射、色散、高光、阴影和交互反馈。
+
+### 修改
+- `src/liquid.rs`、启动器和钉贴相关视图：共用圆角轮廓、方向高光、阴影和按压反馈。
+- `src/optics.rs`、`src/lib.rs`：独立线程读取 DXGI 桌面帧中窗口覆盖的区域，双线性采样纹理，排除自身并在不可用时回退。
+- `src/ui.rs`、`src/theme.rs`、`src/widgets.rs`、`src/pickers.rs`、`src/pins.rs`、`src/country_card.rs`、`src/history_panel.rs`：接入三通道折射网格、材质层、设置开关及统一交互状态。
+- `Cargo.toml`、`Cargo.lock`、`README.md`：启用 D3D11 与 DXGI 接口，更新 alpha.45 版本和屏幕共享说明。
+
+### 验证
+- `PASS` 黑白底图反转实窗检查：125% 缩放，窗口与磨砂层排除自身，调试版按钮圆弧随背景分色。
+- `PASS` `cargo fmt --check`、`git diff --cached --check`、新增行敏感信息检查。
+- `PASS` `cargo test --offline -j 2 --all-targets`：171 项通过，5 项按项目配置忽略。
+- `PASS` `cargo build --release --offline --bin quicktool-rust`、正式版实窗深浅主题和无模糊模式，开关切换后采样排除标志分别为 17 和 0。
+- `PASS` `--verify-expanded` 6 项、`--verify-ui` 39 项、`--verify-motion` 8 项。
+- `FAILED` `--verify-search-layout` 前两轮冷启动，查询 12 和 1 时应用索引在测量尾段返回，目标高度改变。末帧目标、显示、分配高度分别一致，原生高度与 125% 缩放一致。
+- `PASS` `--verify-search-layout` 第三轮冷启动 14 项通过，未改测试阈值。
+- `PASS` `Build-Rust.ps1`、`Build-Installer.ps1`、SHA256 与隔离静默安装，主程序与构建一致，模块 13 个。
+
+### 结论
+- 已完成：Rust alpha.45 实时折射、色散、高光、阴影、磨砂回退和 Windows x64 安装包。
+- 未完成：无
+- 未验证：多屏、旋转屏幕及其他 DPI 的实窗效果。
+- 风险：启用实时折射时部分屏幕共享工具不可见。冷启动索引就绪时可能改变结果高度。
