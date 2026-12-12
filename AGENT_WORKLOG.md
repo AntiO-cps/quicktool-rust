@@ -448,3 +448,31 @@
 - `PASS` Windows 安装包 alpha.41 重建与隔离静默安装复验（见下）。
 - `PASS` macOS CI（macos-latest）构建 alpha.41 DMG、挂载与 ad-hoc 签名校验、Release 双平台发布与往返 SHA256 校验（见下）。
 - `NOT_RUN` 真实 IME + 真实鼠标失焦的人工验收（需用户实测：中文输入中点击候选词/点击窗口外）。
+
+## 微调启动器玻璃质感并打包 Rust 版
+
+| 字段 | 内容 |
+| --- | --- |
+| 状态 | 已完成 |
+| 时间 | 2026-12-13T01:41:43+08:00 → 2026-12-13T01:56:50+08:00 |
+| 最后更新 | 2026-12-13T01:56:50+08:00 |
+| Git | codex/rust-rewrite · 2de7040 → 5acf67e |
+
+### 目标
+参照 Atrium Desktop 微调启动器并构建 Windows 安装包，独立提交 Rust 仓库。
+
+### 修改
+- `src/ui.rs`、`src/theme.rs`：统一窗口、模糊和边缘光圆角，整合搜索栏，调整工具按钮、滚动条、补全提示和结果行对比度，去除重复副标题。
+- `Cargo.toml`、`Cargo.lock`、`README.md`：更新至 0.6.0-alpha.42。
+
+### 验证
+- `PASS` 最终版 cargo test --offline -j 2 --all-targets，168 项通过。
+- `PASS` cargo fmt --check、git diff --check、明暗主题截图复查、--verify-ui 39/39。
+- `PASS` cargo build --release --offline --bin quicktool-rust，Build-Rust.ps1、Build-Installer.ps1 生成 x64 安装包。NSIS 在沙箱内启动失败，沙箱外重试成功。
+- `PASS` SHA256 校验与 /S /NOINTEGRATION 隔离安装，主程序哈希一致，13 个模块包齐全。
+
+### 结论
+- 已完成：Rust 启动器视觉微调、独立提交及 Windows x64 安装包。
+- 未完成：无
+- 未验证：真实桌面背景下的原生模糊和边缘光、macOS 运行效果。
+- 风险：不同桌面背景与透明度设置会影响对比度。
