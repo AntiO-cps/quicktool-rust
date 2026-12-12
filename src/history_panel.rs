@@ -42,13 +42,13 @@ fn colors(dark: bool) -> (Color32, Color32, Color32) {
         (
             Color32::from_rgb(246, 248, 255),
             css(dark, 235, 240, 252, 189),
-            css(dark, 226, 233, 248, 122),
+            Color32::from_rgb(192, 201, 218),
         )
     } else {
         (
             Color32::from_rgb(23, 34, 52),
             css(dark, 31, 42, 60, 194),
-            css(dark, 46, 59, 82, 128),
+            Color32::from_rgb(66, 77, 96),
         )
     }
 }
@@ -436,21 +436,13 @@ impl QuickTool {
         let mut chosen = None;
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
-            ui.set_min_height(620.);
+
             let (header, _) =
                 ui.allocate_exact_size(vec2(ui.available_width(), 66.), Sense::hover());
             let dark = ui.visuals().dark_mode;
             let (primary, secondary, weak) = colors(dark);
             let icon = Rect::from_min_size(header.min + vec2(14., 16.1), vec2(34., 34.));
-            ui.painter().rect_filled(
-                icon,
-                10,
-                if dark {
-                    css(dark, 255, 255, 255, 11)
-                } else {
-                    css(dark, 65, 83, 120, 10)
-                },
-            );
+            ui.painter().rect_filled(icon, 10, surface_soft_bg(ui));
             glyph(
                 ui,
                 &self.icons,
@@ -502,19 +494,12 @@ impl QuickTool {
             ui.painter().rect(
                 clear_rect,
                 10,
-                if dark {
-                    css(dark, 18, 22, 31, 41)
+                if clear_response.hovered() {
+                    hover_bg(ui)
                 } else {
-                    css(dark, 255, 255, 255, 92)
+                    field_bg(ui)
                 },
-                Stroke::new(
-                    1.,
-                    if dark {
-                        css(dark, 235, 241, 255, 24)
-                    } else {
-                        css(dark, 57, 75, 107, 31)
-                    },
-                ),
+                Stroke::new(1., border_color(ui)),
                 StrokeKind::Inside,
             );
             glyph(
@@ -536,21 +521,17 @@ impl QuickTool {
             clear = clear_response.clicked();
             ui.painter().line_segment(
                 [header.left_bottom(), header.right_bottom()],
-                Stroke::new(
-                    1.,
-                    if dark {
-                        css(dark, 255, 255, 255, 19)
-                    } else {
-                        css(dark, 49, 64, 90, 25)
-                    },
-                ),
+                Stroke::new(1., panel_line(ui)),
             );
             Frame::new().inner_margin(7).show(ui, |ui| {
-                ScrollArea::vertical()
-                    .id_salt("history-list")
-                    .auto_shrink([false, false])
-                    .max_height(ui.available_height())
-                    .show(ui, |ui| {
+                scroll_body(
+                    ScrollArea::vertical()
+                        .id_salt("history-list")
+                        .auto_shrink([false, false])
+                        .min_scrolled_height(0.)
+                        .max_height(ui.available_height()),
+                    ui,
+                    |ui| {
                         if self.store.history.is_empty() {
                             let (r, _) = ui.allocate_exact_size(
                                 vec2(ui.available_width(), 122.),
@@ -617,7 +598,8 @@ impl QuickTool {
                                 }
                             }
                         }
-                    });
+                    },
+                );
             });
         });
         if close {

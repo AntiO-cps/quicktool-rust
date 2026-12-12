@@ -261,8 +261,70 @@ fn now_date() -> String {
         d.second()
     )
 }
+// Fade elements at scroll boundaries without painting an opaque gradient over
+// the desktop. Keep hit testing, keyboard navigation and scroll offsets intact.
+fn scroll_body<R>(
+    area: ScrollArea,
+    ui: &mut Ui,
+    body: impl FnOnce(&mut Ui) -> R,
+) -> scroll_area::ScrollAreaOutput<R> {
+    let layer = ui.layer_id();
+    area.show_viewport(ui, |ui, viewport| {
+        let bounds = viewport
+            .translate(ui.min_rect().min.to_vec2())
+            .intersect(ui.clip_rect());
+        ui.set_clip_rect(bounds);
+        let first = ui.ctx().graphics_mut(|g| g.entry(layer).next_idx().0);
+        let result = body(ui);
+        let above = viewport.top() > 0.5;
+        let below = ui.min_rect().bottom() > bounds.bottom() + 0.5;
+        if above || below {
+            ui.ctx().graphics_mut(|g| {
+                let list = g.entry(layer);
+                for i in first..list.next_idx().0 {
+                    list.mutate_shape(layers::ShapeIdx(i), |item| {
+                        let rect = item.shape.visual_bounding_rect();
+                        if !rect.intersects(bounds) || rect.height() > 96. {
+                            return;
+                        }
+                        let mut distance = 20.;
+                        if above {
+                            distance = f32::min(distance, rect.center().y - bounds.top());
+                        }
+                        if below {
+                            distance = distance.min(bounds.bottom() - rect.center().y);
+                        }
+                        // Short labels must not leave a sliver of glyphs at the clip line.
+                        let opacity =
+                            if matches!(item.shape, Shape::Text(_)) && rect.height() <= 24. {
+                                ((distance - rect.height() * 0.5) / 6.).clamp(0., 1.)
+                            } else {
+                                (distance / 20.).clamp(0., 1.)
+                            };
+                        if opacity < 1. {
+                            if let Shape::Text(text) = &mut item.shape {
+                                text.opacity_factor *= opacity;
+                            } else {
+                                epaint::shape_transform::adjust_colors(
+                                    &mut item.shape,
+                                    move |color| {
+                                        if *color != Color32::PLACEHOLDER {
+                                            *color = color.gamma_multiply(opacity);
+                                        }
+                                    },
+                                );
+                            }
+                        }
+                    });
+                }
+            });
+        }
+        result
+    })
+}
+
 fn setting_row(ui: &mut Ui, title: &str, description: &str, control: impl FnOnce(&mut Ui)) {
-    let top = ui.cursor().top();
+    ui.add_space(10.);
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             ui.set_width((ui.available_width() - 240.).max(120.));
@@ -272,11 +334,8 @@ fn setting_row(ui: &mut Ui, title: &str, description: &str, control: impl FnOnce
         });
         ui.with_layout(Layout::right_to_left(Align::Center), control);
     });
-    let used = ui.cursor().top() - top;
-    // .setting-row { min-height:62px; padding:10px 4px; border-bottom:1px }
-    ui.add_space((62. - used).max(0.) + 10.);
-    draw_bottom_line(ui, false, row_line(ui));
     ui.add_space(10.);
+    draw_bottom_line(ui, false, row_line(ui));
 }
 fn select_setting(ui: &mut Ui, draft: &mut Value, key: &str, options: &[(&str, &str)]) {
     widgets::select(ui, draft, key, options);
@@ -287,9 +346,9 @@ fn keycap(ui: &mut Ui, text: &str) {
     } else {
         FontId::proportional(9.)
     };
-    let galley =
-        ui.painter()
-            .layout_no_wrap(text.into(), font.clone(), ui.visuals().weak_text_color());
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.into(), font.clone(), weak_color(ui));
     let (rect, _) = ui.allocate_exact_size(vec2(galley.size().x + 12., 18.), Sense::hover());
     ui.painter().rect(
         rect,
@@ -310,14 +369,14 @@ fn keycap(ui: &mut Ui, text: &str) {
         Align2::CENTER_CENTER,
         text,
         font,
-        ui.visuals().weak_text_color(),
+        weak_color(ui),
     );
 }
 fn weak_color(ui: &Ui) -> Color32 {
     if ui.visuals().dark_mode {
-        Color32::from_rgb(113, 120, 137)
+        Color32::from_rgb(192, 201, 218)
     } else {
-        Color32::from_rgb(108, 118, 138)
+        Color32::from_rgb(66, 77, 96)
     }
 }
 fn surface(ui: &Ui, alpha: f32) -> Color32 {
@@ -365,51 +424,51 @@ fn setting_text(ui: &Ui) -> Color32 {
 }
 fn setting_text_2(ui: &Ui) -> Color32 {
     if ui.visuals().dark_mode {
-        Color32::from_rgba_unmultiplied(235, 239, 247, 178)
+        Color32::from_rgb(218, 224, 237)
     } else {
-        Color32::from_rgba_unmultiplied(35, 45, 62, 184)
+        Color32::from_rgb(48, 59, 79)
     }
 }
 fn panel_line(ui: &Ui) -> Color32 {
     if ui.visuals().dark_mode {
-        Color32::from_rgba_unmultiplied(255, 255, 255, 15)
+        glow::tint([235, 243, 255], 0.20)
     } else {
-        Color32::from_rgba_unmultiplied(57, 72, 105, 26)
+        glow::tint([30, 42, 64], 0.20)
     }
 }
 fn row_line(ui: &Ui) -> Color32 {
     if ui.visuals().dark_mode {
-        Color32::from_rgba_unmultiplied(255, 255, 255, 14)
+        glow::tint([235, 243, 255], 0.13)
     } else {
-        Color32::from_rgba_unmultiplied(57, 72, 105, 22)
+        glow::tint([30, 42, 64], 0.12)
     }
 }
 fn border_color(ui: &Ui) -> Color32 {
     if ui.visuals().dark_mode {
-        Color32::from_rgba_unmultiplied(255, 255, 255, 24)
+        glow::tint([235, 243, 255], 0.23)
     } else {
-        Color32::from_rgba_unmultiplied(57, 72, 105, 31)
+        glow::tint([30, 42, 64], 0.20)
     }
 }
 fn field_bg(ui: &Ui) -> Color32 {
     if ui.visuals().dark_mode {
-        Color32::from_rgba_unmultiplied(255, 255, 255, 11)
+        glow::tint([12, 20, 36], 0.36)
     } else {
-        Color32::from_rgba_unmultiplied(246, 249, 255, 190)
+        glow::tint([255, 255, 255], 0.44)
     }
 }
 fn surface_soft_bg(ui: &Ui) -> Color32 {
     if ui.visuals().dark_mode {
-        Color32::from_rgba_unmultiplied(255, 255, 255, 14)
+        glow::tint([235, 243, 255], 0.11)
     } else {
-        Color32::from_rgba_unmultiplied(55, 73, 111, 14)
+        glow::tint([30, 42, 64], 0.07)
     }
 }
 fn hover_bg(ui: &Ui) -> Color32 {
     if ui.visuals().dark_mode {
-        Color32::from_rgba_unmultiplied(255, 255, 255, 19)
+        glow::tint([235, 243, 255], 0.18)
     } else {
-        Color32::from_rgba_unmultiplied(69, 91, 134, 19)
+        glow::tint([30, 42, 64], 0.12)
     }
 }
 fn setting_title(text: impl Into<String>, size: f32) -> RichText {
@@ -444,7 +503,7 @@ fn accent_checkbox(ui: &mut Ui, checked: &mut bool) -> Response {
         painter.rect_stroke(
             rect,
             CornerRadius::same(4),
-            Stroke::new(1., border_color(ui)),
+            Stroke::new(1.5, weak_color(ui)),
             StrokeKind::Inside,
         );
     }
@@ -476,56 +535,17 @@ fn soft_button(ui: &mut Ui, label: &str) -> Response {
     response
 }
 fn primary_button(ui: &mut Ui, label: &str) -> Response {
-    let dark = ui.visuals().dark_mode;
-    let text_color = if dark {
-        Color32::from_rgb(238, 244, 255)
-    } else {
-        Color32::from_rgb(29, 36, 49)
-    };
+    let text_color = Color32::WHITE;
     let font = FontId::new(11.5, FontFamily::Proportional);
     let galley = ui.painter().layout_no_wrap(label.into(), font, text_color);
     let size = vec2(galley.size().x + 28., 34.);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    let (fill, stroke) = if response.hovered() {
-        (
-            if dark {
-                Color32::from_rgba_unmultiplied(155, 188, 255, 56)
-            } else {
-                Color32::from_rgba_unmultiplied(120, 150, 255, 76)
-            },
-            Stroke::new(
-                1.,
-                if dark {
-                    Color32::from_rgba_unmultiplied(155, 188, 255, 74)
-                } else {
-                    Color32::from_rgba_unmultiplied(70, 95, 180, 82)
-                },
-            ),
-        )
+    let fill = if response.hovered() {
+        Color32::from_rgb(0, 94, 192)
     } else {
-        (
-            if dark {
-                Color32::from_rgba_unmultiplied(155, 188, 255, 38)
-            } else {
-                Color32::from_rgba_unmultiplied(120, 150, 255, 51)
-            },
-            Stroke::new(
-                1.,
-                if dark {
-                    Color32::from_rgba_unmultiplied(155, 188, 255, 56)
-                } else {
-                    Color32::from_rgba_unmultiplied(70, 95, 180, 82)
-                },
-            ),
-        )
+        Color32::from_rgb(0, 104, 209)
     };
-    ui.painter().rect(
-        rect,
-        CornerRadius::same(10),
-        fill,
-        stroke,
-        StrokeKind::Inside,
-    );
+    ui.painter().rect_filled(rect, 10, fill);
     ui.painter().galley(
         rect.left_top() + vec2(14., (rect.height() - galley.size().y) / 2.),
         galley,
@@ -1294,7 +1314,7 @@ impl QuickTool {
             let color = if selected {
                 Color32::WHITE
             } else {
-                ui.visuals().weak_text_color()
+                weak_color(ui)
             };
             let stroke = Stroke::new(1.4, color);
             match key {
@@ -1371,7 +1391,7 @@ impl QuickTool {
                 .fill(if active {
                     selected_surface(ui)
                 } else {
-                    surface(ui, 0.06)
+                    surface_soft_bg(ui)
                 }),
         )
         .native_tooltip(label)
@@ -1389,8 +1409,9 @@ impl QuickTool {
         ui.add(
             button
                 .min_size(vec2(34., 34.))
-                .corner_radius(10)
-                .fill(Color32::TRANSPARENT),
+                .corner_radius(17)
+                .stroke(Stroke::NONE)
+                .fill(surface_soft_bg(ui)),
         )
         .native_tooltip(label)
     }
@@ -1403,9 +1424,9 @@ impl QuickTool {
         subtitle: &str,
         actions: impl FnOnce(&mut Self, &mut Ui),
     ) {
-        let top = ui.cursor().top();
+        ui.add_space(12.);
         ui.horizontal(|ui| {
-            ui.add_space(14.);
+            ui.add_space(12.);
             let (rect, _) = ui.allocate_exact_size(vec2(34., 34.), Sense::hover());
             ui.painter().rect(
                 rect,
@@ -1433,9 +1454,7 @@ impl QuickTool {
                 actions(self, ui);
             });
         });
-        let used = ui.cursor().top() - top;
-        // .panel-head { min-height:66px; border-bottom:1px }
-        ui.add_space((66. - used).max(0.) + 10.);
+        ui.add_space(12.);
         draw_bottom_line(ui, true, panel_line(ui));
     }
     fn set_attachment(&mut self, attachment: attachments::Attachment) {
@@ -3934,7 +3953,7 @@ impl QuickTool {
             let tint = if self.tab == i {
                 ui.visuals().text_color()
             } else {
-                Color32::from_gray(130)
+                weak_color(ui)
             };
             if let Some(texture) = self.icons.get(icon) {
                 ui.painter().image(
@@ -4083,18 +4102,18 @@ impl QuickTool {
         if self.frames == 8 && std::env::args().any(|a| a == "--layout-debug") {
             eprintln!("layout tabs={tabs_rect:?} context={context_rect:?} body={body_top}");
         }
-        ui.visuals_mut().widgets.inactive.bg_fill = surface(ui, 0.16);
-        ui.visuals_mut().widgets.hovered.bg_fill = surface(ui, 0.25);
-        ui.visuals_mut().widgets.active.bg_fill = surface(ui, 0.35);
-        // The original results scrollbar has a transparent track.
-        ui.visuals_mut().extreme_bg_color = Color32::TRANSPARENT;
-        let output = ScrollArea::vertical()
-            .max_height(478.)
-            .id_salt("main-results")
-            .vertical_scroll_offset(self.result_scroll)
-            .scroll_bar_visibility(eframe::egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
+
+        let output = scroll_body(
+            ScrollArea::vertical()
+                .max_height(ui.available_height().min(478.))
+                .id_salt("main-results")
+                .vertical_scroll_offset(self.result_scroll)
+                .scroll_bar_visibility(
+                    eframe::egui::scroll_area::ScrollBarVisibility::AlwaysVisible,
+                )
+                .auto_shrink([false, true]),
+            ui,
+            |ui| {
                 let mut action = None;
                 let mut context_action = None;
                 let mut pin_image = None;
@@ -4202,7 +4221,7 @@ impl QuickTool {
                                     .fill(if selected {
                                         Color32::from_rgb(42, 132, 222)
                                     } else {
-                                        surface(ui, 0.045)
+                                        surface_soft_bg(ui)
                                     })
                                     .corner_radius(10)
                                     .inner_margin(3)
@@ -4477,7 +4496,8 @@ impl QuickTool {
                 if let Some(index) = action {
                     self.activate(ctx, index);
                 }
-            });
+            },
+        );
         if reveal_selection {
             self.last_scroll_selection = Some(self.selected);
         }
@@ -4517,13 +4537,35 @@ impl QuickTool {
             ("系统与网络", "mdi:console", vec![]),
         ];
         let mut choose = None;
-        let output = ScrollArea::vertical()
-            .max_height(478.)
-            .vertical_scroll_offset(self.result_scroll)
-            .show(ui, |ui| {
+        let output = scroll_body(
+            ScrollArea::vertical()
+                .max_height(ui.available_height().min(478.))
+                .vertical_scroll_offset(self.result_scroll),
+            ui,
+            |ui| {
                 ui.add_space(7.);
                 for (title, icon, ids) in groups {
-                    let commands=self.rows.iter().filter(|row|self.tab==0||(self.tab==1&&is_launch(&row.tool))||(self.tab==2&&!is_launch(&row.tool))).filter_map(|row|tools::commands().iter().find(|command|command.id==row.tool)).filter(|command|if ids.is_empty(){!groups_contains(&command.id)}else{ids.contains(&command.id.as_str())}).collect::<Vec<_>>();
+                    let commands = self
+                        .rows
+                        .iter()
+                        .filter(|row| {
+                            self.tab == 0
+                                || (self.tab == 1 && is_launch(&row.tool))
+                                || (self.tab == 2 && !is_launch(&row.tool))
+                        })
+                        .filter_map(|row| {
+                            tools::commands()
+                                .iter()
+                                .find(|command| command.id == row.tool)
+                        })
+                        .filter(|command| {
+                            if ids.is_empty() {
+                                !groups_contains(&command.id)
+                            } else {
+                                ids.contains(&command.id.as_str())
+                            }
+                        })
+                        .collect::<Vec<_>>();
                     if commands.is_empty() {
                         continue;
                     }
@@ -4653,7 +4695,8 @@ impl QuickTool {
                         });
                     ui.add_space(12.);
                 }
-            });
+            },
+        );
         self.result_scroll = output.state.offset.y;
         if let Some(id) = choose {
             if let Some(index) = self.rows.iter().position(|row| row.tool == id) {
@@ -4744,16 +4787,19 @@ impl QuickTool {
                 }
             },
         );
-        let available = (ui.available_height() - 78.).max(280.);
-        ScrollArea::vertical()
-            .max_height(available)
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
+        let available = (ui.available_height() - 54.).max(0.);
+        scroll_body(
+            ScrollArea::vertical()
+                .min_scrolled_height(0.)
+                .max_height(available)
+                .auto_shrink([false, false]),
+            ui,
+            |ui| {
                 Frame::new()
                     .inner_margin(Margin {
                         left: 14,
                         right: 14,
-                        top: 10,
+                        top: 0,
                         bottom: 8,
                     })
                     .show(ui, |ui| {
@@ -4815,11 +4861,11 @@ impl QuickTool {
                                         accent_color(ui),
                                     );
                                 }
-                                let galley = ui.painter().layout_no_wrap(
-                                    label,
-                                    FontId::monospace(11.5),
-                                    setting_text(ui),
+                                let mut job = eframe::egui::text::LayoutJob::simple_singleline(
+                                    label, FontId::monospace(11.5), setting_text(ui),
                                 );
+                                job.wrap = eframe::egui::text::TextWrapping::truncate_at_width(rect.width() - 46.);
+                                let galley = ui.painter().layout_job(job);
                                 ui.painter().galley(
                                     pos2(
                                         rect.left() + 37.,
@@ -4874,20 +4920,16 @@ impl QuickTool {
                     "收藏项目不计入该限制",
                     |ui| {
                         let mut v = self.draft["historyLimit"].as_u64().unwrap_or(500);
-                        let changed = Frame::new()
-                            .fill(field_bg(ui))
-                            .stroke(Stroke::new(1., border_color(ui)))
-                            .corner_radius(9)
-                            .inner_margin(Margin::symmetric(8, 0))
-                            .show(ui, |ui| {
-                                ui.set_min_size(vec2(74., 32.));
-                                ui.add_sized(
-                                    [74., 32.],
-                                    DragValue::new(&mut v).range(50..=5000).speed(50),
-                                )
-                            })
-                            .inner
-                            .changed();
+                        let fill = field_bg(ui);
+                        let stroke = Stroke::new(1., border_color(ui));
+                        let idle = &mut ui.visuals_mut().widgets.inactive;
+                        idle.weak_bg_fill = fill;
+                        idle.bg_stroke = stroke;
+                        idle.corner_radius = CornerRadius::same(10);
+                        let changed = ui.add_sized(
+                            [92., 34.],
+                            DragValue::new(&mut v).range(50..=5000).speed(50),
+                        ).changed();
                         if changed {
                             self.draft["historyLimit"] = v.into();
                         }
@@ -4957,7 +4999,7 @@ impl QuickTool {
                     });
                 }
                 {
-                    let top = ui.cursor().top();
+                    ui.add_space(10.);
                     ui.horizontal(|ui| {
                         ui.label(
                             RichText::new(format!(
@@ -4996,10 +5038,8 @@ impl QuickTool {
                             }
                         });
                     });
-                    let used = ui.cursor().top() - top;
-                    ui.add_space((62. - used).max(0.) + 10.);
-                    draw_bottom_line(ui, false, row_line(ui));
                     ui.add_space(10.);
+                    draw_bottom_line(ui, false, row_line(ui));
                 }
                 setting_row(
                     ui,
@@ -5050,7 +5090,7 @@ impl QuickTool {
                     },
                 );
                 setting_row(ui, "玻璃透明度", "向右更透明", |ui| {
-                    let mut v = 1. - self.draft["glassOpacity"].as_f64().unwrap_or(0.78);
+                    let mut v = 1. - self.draft["glassOpacity"].as_f64().unwrap_or(0.62);
                     ui.visuals_mut().selection.bg_fill = accent_color(ui);
                     if ui
                         .add_sized([150., 20.], Slider::new(&mut v, 0.0..=1.).show_value(false))
@@ -5062,11 +5102,12 @@ impl QuickTool {
                 setting_row(
                     ui,
                     "实时背景模糊",
-                    "实时显示窗口后方内容；模糊半径由 Windows 控制",
+                    "调至最左侧关闭模糊",
                     |ui| {
-                        let mut v = self.draft["blurStrength"].as_f64().unwrap_or(28.) > 0.;
-                        if accent_checkbox(ui, &mut v).changed() {
-                            self.draft["blurStrength"] = if v { 28.into() } else { 0.into() };
+                        let mut v = self.draft["blurStrength"].as_u64().unwrap_or(28);
+                        ui.visuals_mut().selection.bg_fill = accent_color(ui);
+                        if ui.add_sized([150.,20.], Slider::new(&mut v,0..=64).show_value(false)).changed() {
+                            self.draft["blurStrength"] = v.into();
                         }
                     },
                 );
@@ -5092,15 +5133,8 @@ impl QuickTool {
                     },
                 );
                     });
-            });
-        ui.horizontal(|ui| {
-            ui.add_space(14.);
-            ui.label(
-                RichText::new("界面使用 MiSans Global、Jura 与 JetBrains Mono 字体")
-                    .size(10.)
-                    .color(weak_color(ui)),
-            );
-        });
+            },
+        );
         let footer = ui.available_rect_before_wrap();
         ui.painter().line_segment(
             [
@@ -5138,16 +5172,19 @@ impl QuickTool {
                 }
             },
         );
-        let available = ui.available_height().max(280.);
-        ScrollArea::vertical()
-            .max_height(available)
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
+        let available = ui.available_height();
+        scroll_body(
+            ScrollArea::vertical()
+                .min_scrolled_height(0.)
+                .max_height(available)
+                .auto_shrink([false, false]),
+            ui,
+            |ui| {
                 Frame::new()
                     .inner_margin(Margin {
                         left: 14,
                         right: 14,
-                        top: 10,
+                        top: 0,
                         bottom: 8,
                     })
                     .show(ui, |ui| {
@@ -5167,7 +5204,7 @@ impl QuickTool {
                             } else {
                                 format!("{} 个命令", info.commands.len())
                             };
-                            let top = ui.cursor().top();
+                            ui.add_space(10.);
                             ui.horizontal(|ui| {
                                 let (icon_rect, _) =
                                     ui.allocate_exact_size(vec2(22., 22.), Sense::hover());
@@ -5226,13 +5263,12 @@ impl QuickTool {
                                     }
                                 });
                             });
-                            let used = ui.cursor().top() - top;
-                            ui.add_space((62. - used).max(0.) + 10.);
-                            draw_bottom_line(ui, false, row_line(ui));
                             ui.add_space(10.);
+                            draw_bottom_line(ui, false, row_line(ui));
                         }
                     });
-            });
+            },
+        );
     }
     fn toggle_module(&mut self, id: &str, installed: bool) {
         let name = modules::info(id)
@@ -5803,8 +5839,11 @@ impl eframe::App for QuickTool {
             }));
             self.applied_topmost = Some(effective_topmost);
         }
-        let opacity = visual["glassOpacity"].as_f64().unwrap_or(0.78) as f32;
-        let blur = visual["blurStrength"].as_u64().unwrap_or(28) as u32;
+        let opacity = visual["glassOpacity"]
+            .as_f64()
+            .unwrap_or(0.62)
+            .clamp(0., 1.) as f32;
+        let blur = visual["blurStrength"].as_u64().unwrap_or(28).min(64) as u32;
         #[cfg(windows)]
         if self.screenshot.is_none() {
             use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -5924,11 +5963,7 @@ impl eframe::App for QuickTool {
             .is_empty()
             || self.mode.is_some()
             || self.panel != Panel::None;
-        let bg = if light {
-            Color32::from_rgba_unmultiplied(249, 251, 255, (opacity * 255.) as u8)
-        } else {
-            Color32::from_rgba_unmultiplied(20, 24, 34, (opacity * 255.) as u8)
-        };
+        let bg = glow::glass_tint(light, opacity);
         if !expanded {
             self.layout_snapshot = serde_json::json!({"selectedTop":0.});
         }
@@ -6000,7 +6035,7 @@ impl eframe::App for QuickTool {
             style.spacing.item_spacing = vec2(8., 5.);
             style.spacing.scroll.floating = false;
             style.spacing.scroll.foreground_color = false;
-            style.spacing.scroll.bar_width = 6.;
+            style.spacing.scroll.bar_width = 4.;
             style.spacing.interact_size.y = 18.;
             style.spacing.button_padding = vec2(8., 5.);
             style.animation_time = if visual["reduceMotion"] == true {
@@ -6014,7 +6049,7 @@ impl eframe::App for QuickTool {
             .corner_radius(glow::SHELL_RADIUS)
             .stroke(Stroke::new(
                 1.,
-                Color32::from_white_alpha(if light { 200 } else { 65 }),
+                Color32::from_white_alpha(if light { 92 } else { 18 }),
             ))
             .inner_margin(if self.panel == Panel::None {
                 Margin {
@@ -6023,11 +6058,8 @@ impl eframe::App for QuickTool {
                     top: 16,
                     bottom: 10,
                 }
-            } else if self.panel == Panel::History {
-                // CSS inset:10px excludes the outer shell's stroke.
-                Margin::same(9)
             } else {
-                Margin::same(10)
+                Margin::symmetric(12, 8)
             });
         CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
             let shell = Rect::from_min_size(
@@ -6036,6 +6068,7 @@ impl eframe::App for QuickTool {
             );
             ui.painter()
                 .add(shell_frame.paint(shell - shell_frame.total_margin()));
+            glow::paint_glass_edge(ui.painter(), shell, light);
             let layout = Rect::from_min_size(
                 shell.min,
                 vec2(
@@ -6051,8 +6084,15 @@ impl eframe::App for QuickTool {
             // original overflow:hidden element. A long row may grow its
             // own layout, but must not expand the outer frame off-screen.
             let mut content = ui.new_child(UiBuilder::new().max_rect(layout));
-            content.set_clip_rect(content.clip_rect().intersect(shell));
+            content.set_clip_rect(content.clip_rect().intersect(shell.shrink2(vec2(0., 8.))));
             let ui = &mut content;
+            ui.visuals_mut().extreme_bg_color = Color32::TRANSPARENT;
+            let handle = if light { [28, 43, 67] } else { [227, 237, 255] };
+            let widgets = &mut ui.visuals_mut().widgets;
+            widgets.inactive.bg_fill = glow::tint(handle, 0.29);
+            widgets.hovered.bg_fill = glow::tint(handle, 0.48);
+            widgets.active.bg_fill = glow::tint(handle, 0.62);
+            ui.visuals_mut().clip_rect_margin = 0.;
             if self.panel == Panel::None {
                 self.topbar(ui, ctx);
             }
@@ -6069,44 +6109,8 @@ impl eframe::App for QuickTool {
                             self.results(ui, ctx)
                         });
                     }
-                    Panel::Settings => {
-                        Frame::new()
-                            .fill(if light {
-                                Color32::from_rgb(246, 248, 253)
-                            } else {
-                                Color32::from_rgb(16, 20, 28)
-                            })
-                            .stroke(Stroke::new(
-                                1.,
-                                if light {
-                                    Color32::from_gray(215)
-                                } else {
-                                    Color32::from_rgb(40, 45, 56)
-                                },
-                            ))
-                            .corner_radius(16)
-                            .inner_margin(0)
-                            .show(ui, |ui| self.settings(ui));
-                    }
-                    Panel::History => {
-                        Frame::new()
-                            .fill(if light {
-                                Color32::from_rgb(246, 248, 253)
-                            } else {
-                                Color32::from_rgb(16, 20, 28)
-                            })
-                            .stroke(Stroke::new(
-                                ctx.pixels_per_point().floor() / ctx.pixels_per_point(),
-                                if light {
-                                    Color32::from_gray(215)
-                                } else {
-                                    Color32::from_rgb(40, 45, 56)
-                                },
-                            ))
-                            .corner_radius(15)
-                            .inner_margin(0)
-                            .show(ui, |ui| self.history(ui, ctx));
-                    }
+                    Panel::Settings => self.settings(ui),
+                    Panel::History => self.history(ui, ctx),
                 }
                 if self.panel == Panel::None
                     && !self.showing_help()

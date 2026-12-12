@@ -76,6 +76,46 @@ fn ring_alpha(distance: f32, width: f32, sigma: f32) -> f32 {
 }
 pub(super) const SHELL_RADIUS: u8 = 24;
 
+/// The native compositor supplies the filtered desktop. Only tint it once.
+pub(super) fn glass_tint(light: bool, opacity: f32) -> Color32 {
+    let [r, g, b] = if light { [248, 251, 255] } else { [15, 20, 31] };
+    tint([r, g, b], opacity)
+}
+
+// The transparent Glow framebuffer is composited in premultiplied sRGB by DWM.
+// Linear premultiplication over-brightens translucent whites on this path.
+pub(super) fn tint(rgb: [u8; 3], opacity: f32) -> Color32 {
+    let alpha = opacity.clamp(0., 1.);
+    let [r, g, b] = rgb.map(|channel| (f32::from(channel) * alpha).round() as u8);
+    Color32::from_rgba_premultiplied(r, g, b, (alpha * 255.).round() as u8)
+}
+
+/// A directional inner reflection follows the same arcs as the external glow.
+pub(super) fn paint_glass_edge(painter: &Painter, rect: Rect, light: bool) {
+    let mut mesh = Mesh::default();
+    let outer = contour(rect.size(), -0.65);
+    let inner = contour(rect.size(), -3.5);
+    let count = outer.len() as u32;
+    for (i, (&a, &b)) in outer.iter().zip(&inner).enumerate() {
+        let offset = rect.min.to_vec2() - Vec2::splat(MARGIN);
+        let position = a + offset;
+        let height = (position.y - rect.top()) / rect.height();
+        let x = (position.x - rect.left()) / rect.width();
+        let shine = (1. - height * 0.8 - x * 0.45).max(0.);
+        let intensity = if light { 138. } else { 38. };
+        mesh.colored_vertex(
+            position,
+            Color32::from_white_alpha((shine * intensity) as u8),
+        );
+        mesh.colored_vertex(b + offset, Color32::TRANSPARENT);
+        let j = 2 * i as u32;
+        let k = (j + 2) % (count * 2);
+        mesh.indices
+            .extend_from_slice(&[j, k, j + 1, k, k + 1, j + 1]);
+    }
+    painter.add(mesh);
+}
+
 fn contour(size: Vec2, distance: f32) -> Vec<Pos2> {
     let r = f32::from(SHELL_RADIUS);
     let radius = r + distance;
@@ -376,6 +416,16 @@ impl Glow {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn glass_preserves_the_configured_transparency() {
+        for light in [false, true] {
+            assert_eq!(glass_tint(light, 0.).a(), 0);
+            let half = glass_tint(light, 0.5);
+            assert_eq!(half.a(), 128);
+            assert!(half.r() <= half.a() && half.g() <= half.a() && half.b() <= half.a());
+            assert_eq!(glass_tint(light, 1.).a(), 255);
+        }
+    }
     #[test]
     fn glow_geometry_never_covers_panel_interior() {
         let size = vec2(812., 84.);

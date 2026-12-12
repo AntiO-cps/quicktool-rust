@@ -251,26 +251,11 @@ pub fn select(ui: &mut Ui, draft: &mut Value, key: &str, options: &[(&str, &str)
         rect,
         CornerRadius::same(10),
         if response.hovered() {
-            if dark {
-                Color32::from_rgb(32, 37, 48)
-            } else {
-                Color32::from_rgb(237, 242, 252)
-            }
+            super::hover_bg(ui)
         } else {
-            if dark {
-                Color32::from_rgb(15, 19, 27)
-            } else {
-                Color32::from_rgb(249, 251, 255)
-            }
+            super::field_bg(ui)
         },
-        Stroke::new(
-            1.,
-            if dark {
-                Color32::from_rgb(42, 47, 59)
-            } else {
-                Color32::from_rgb(213, 220, 232)
-            },
-        ),
+        Stroke::new(1., super::border_color(ui)),
         StrokeKind::Inside,
     );
     ui.painter().text(

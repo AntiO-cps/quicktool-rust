@@ -54,8 +54,27 @@ pub(super) fn tick(app: &mut QuickTool, ctx: &Context) {
             let kind = GetWindowRgn(hwnd, region);
             let mut bounds: RECT = std::mem::zeroed();
             GetRgnBox(region, &mut bounds);
-            let covers = kind == 0
-                || (bounds.right >= client.right - 1 && bounds.bottom >= client.bottom - 1);
+            let covers =
+                kind != 0 && bounds.right >= client.right - 1 && bounds.bottom >= client.bottom - 1;
+            let glass = app.backdrop.as_ref().map(|b| b.status());
+            let rounded = |r| {
+                let inset = (f32::from(glow::SHELL_RADIUS) * ctx.pixels_per_point() * 0.18) as i32;
+                let right = client.right - 1 - inset;
+                let bottom = client.bottom - 1 - inset;
+                [
+                    (inset, inset),
+                    (right, inset),
+                    (inset, bottom),
+                    (right, bottom),
+                ]
+                .iter()
+                .all(|&(x, y)| PtInRegion(r, x, y) == 0)
+                    && PtInRegion(r, client.right / 2, client.bottom / 2) != 0
+            };
+            let corners = rounded(region)
+                && glass.as_ref().is_some_and(|g| {
+                    GetWindowRgn(g.window as HWND, region) != 0 && rounded(region)
+                });
             DeleteObject(region);
             let expanded = probe.stage != 3;
             let rows = app.visible_indices().len();
@@ -75,12 +94,21 @@ pub(super) fn tick(app: &mut QuickTool, ctx: &Context) {
                     rgb = Some([pixel & 255, (pixel >> 8) & 255, (pixel >> 16) & 255]);
                 }
             }
-            let opaque_panel = matches!(probe.stage, 0 | 2 | 4);
-            let content = !opaque_panel || rgb == Some([16, 20, 28]);
+            let content = (!expanded || rgb.is_some())
+                && glass.as_ref().is_some_and(|g| {
+                    let expected = app.store.settings["blurStrength"].as_u64().unwrap_or(28) as f32;
+                    g.visible
+                        && (g.blur - expected).abs() < 0.01
+                        && g.bounds[2..] == [client.right, client.bottom]
+                });
             let candidates = !matches!(probe.stage, 1 | 5) || rows > 1;
-            let passed =
-                covers && hit && content && candidates && (!expanded || client.bottom > 200);
-            probe.checks.push(serde_json::json!({"case":CASES[probe.stage],"passed":passed,"client":[client.right,client.bottom],"region":[bounds.right,bounds.bottom],"regionCoversClient":covers,"bodyHitIsMainWindow":hit,"bodyRgb":rgb,"candidateRows":rows}));
+            let passed = covers
+                && corners
+                && hit
+                && content
+                && candidates
+                && (!expanded || client.bottom > 200);
+            probe.checks.push(serde_json::json!({"case":CASES[probe.stage],"passed":passed,"client":[client.right,client.bottom],"region":[bounds.right,bounds.bottom],"regionCoversClient":covers,"roundedBothLayers":corners,"bodyHitIsMainWindow":hit,"bodyRgb":rgb,"blur":glass.map(|g|g.blur),"candidateRows":rows}));
         }
         probe.stage += 1;
         probe.changed = None;

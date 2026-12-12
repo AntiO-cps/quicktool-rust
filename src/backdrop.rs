@@ -263,20 +263,13 @@ mod native {
     unsafe fn material(hwnd: HWND, dark: bool) {
         unsafe {
             let dark = dark as i32;
-            let corner = 2i32;
+            let corner = 1i32;
             let border = 0xfffffffeu32;
             let none = 1i32;
             DwmSetWindowAttribute(hwnd, 20, &dark as *const _ as _, 4);
             DwmSetWindowAttribute(hwnd, 33, &corner as *const _ as _, 4);
             DwmSetWindowAttribute(hwnd, 34, &border as *const _ as _, 4);
             DwmSetWindowAttribute(hwnd, 38, &none as *const _ as _, 4);
-            let margins = windows_sys::Win32::UI::Controls::MARGINS {
-                cxLeftWidth: -1,
-                cxRightWidth: -1,
-                cyTopHeight: -1,
-                cyBottomHeight: -1,
-            };
-            DwmExtendFrameIntoClientArea(hwnd, &margins);
             InvalidateRect(hwnd, null(), 0);
         }
     }
@@ -313,7 +306,7 @@ mod native {
                         | WS_EX_TRANSPARENT,
                     class.as_ptr(),
                     wide("QuickTool 材质").as_ptr(),
-                    WS_POPUP | WS_THICKFRAME,
+                    WS_POPUP,
                     0,
                     0,
                     1,
@@ -354,10 +347,26 @@ mod native {
                             continue;
                         };
                         if previous.as_ref().is_none_or(|p| s.composition_changed(p)) {
-                            let _ =
-                                composition.update(s.width, s.visual_height(), s.blur, s.radius);
+                            // The HWND can be taller than the visible sprite during transitions.
+                            // Clip both surfaces, including the host's non-client background.
+                            let height = s.visual_height();
+                            let diameter = (2. * s.radius).round() as i32;
+                            let region = CreateRoundRectRgn(
+                                0,
+                                0,
+                                s.width + 1,
+                                height + 1,
+                                diameter,
+                                diameter,
+                            );
+                            if !region.is_null() && SetWindowRgn(hwnd, region, 0) == 0 {
+                                DeleteObject(region);
+                            }
+                            let result = composition
+                                .update(s.width, height, s.blur, s.radius)
+                                .and_then(|()| composition.actual_blur());
                             if let Ok(mut value) = actual.lock() {
-                                *value = composition.actual_blur().unwrap_or(-1.0);
+                                *value = result.unwrap_or(-1.0);
                             }
                         }
                         s.visible = s.visible
