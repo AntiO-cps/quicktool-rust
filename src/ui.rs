@@ -5843,6 +5843,7 @@ impl eframe::App for QuickTool {
             .as_f64()
             .unwrap_or(0.62)
             .clamp(0., 1.) as f32;
+        let radius_px = (f32::from(glow::SHELL_RADIUS) * ctx.pixels_per_point()).round() as i32;
         let blur = visual["blurStrength"].as_u64().unwrap_or(28).min(64) as u32;
         #[cfg(windows)]
         if self.screenshot.is_none() {
@@ -5861,7 +5862,7 @@ impl eframe::App for QuickTool {
                             let style = (
                                 light,
                                 blur,
-                                (ctx.pixels_per_point() * 100.).round() as u32,
+                                radius_px as u32,
                                 [client.right - client.left, client.bottom - client.top],
                             );
                             if self.window_style != Some(style)
@@ -5869,8 +5870,7 @@ impl eframe::App for QuickTool {
                                     handle.hwnd.get(),
                                     !light,
                                     0,
-                                    (f32::from(glow::SHELL_RADIUS) * ctx.pixels_per_point()).round()
-                                        as i32,
+                                    radius_px,
                                 )
                                 .is_ok()
                             {
@@ -6022,7 +6022,7 @@ impl eframe::App for QuickTool {
                     !light,
                     blur as f32,
                     0,
-                    f32::from(glow::SHELL_RADIUS) * ctx.pixels_per_point(),
+                    radius_px as f32,
                     Some((self.motion.visual * ctx.pixels_per_point()).round() as i32),
                 )
                 .err()

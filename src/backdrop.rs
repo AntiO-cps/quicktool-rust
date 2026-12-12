@@ -263,11 +263,16 @@ mod native {
     unsafe fn material(hwnd: HWND, dark: bool) {
         unsafe {
             let dark = dark as i32;
-            let corner = 1i32;
+            let corner = DWMWCP_DONOTROUND;
             let border = 0xfffffffeu32;
             let none = 1i32;
             DwmSetWindowAttribute(hwnd, 20, &dark as *const _ as _, 4);
-            DwmSetWindowAttribute(hwnd, 33, &corner as *const _ as _, 4);
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                &corner as *const _ as _,
+                4,
+            );
             DwmSetWindowAttribute(hwnd, 34, &border as *const _ as _, 4);
             DwmSetWindowAttribute(hwnd, 38, &none as *const _ as _, 4);
             InvalidateRect(hwnd, null(), 0);

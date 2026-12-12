@@ -25,7 +25,11 @@ impl ExpandedProbe {
 }
 #[cfg(windows)]
 pub(super) fn tick(app: &mut QuickTool, ctx: &Context) {
-    use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, UI::WindowsAndMessaging::*};
+    use windows_sys::Win32::{
+        Foundation::*,
+        Graphics::{Dwm::*, Gdi::*},
+        UI::WindowsAndMessaging::*,
+    };
     const CASES: &[&str] = &[
         "settings",
         "candidates",
@@ -71,10 +75,23 @@ pub(super) fn tick(app: &mut QuickTool, ctx: &Context) {
                 .all(|&(x, y)| PtInRegion(r, x, y) == 0)
                     && PtInRegion(r, client.right / 2, client.bottom / 2) != 0
             };
+            let material_region = CreateRectRgn(0, 0, 0, 0);
             let corners = rounded(region)
                 && glass.as_ref().is_some_and(|g| {
-                    GetWindowRgn(g.window as HWND, region) != 0 && rounded(region)
+                    GetWindowRgn(g.window as HWND, material_region) != 0
+                        && EqualRgn(region, material_region) != 0
                 });
+            DeleteObject(material_region);
+            // GetWindowRgn excludes the system frame. Check DWM separately
+            // on Windows versions that expose corner preferences.
+            let mut preference = 0i32;
+            let query = DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                &mut preference as *mut _ as _,
+                std::mem::size_of_val(&preference) as u32,
+            );
+            let single_frame = query < 0 || preference == DWMWCP_DONOTROUND;
             DeleteObject(region);
             let expanded = probe.stage != 3;
             let rows = app.visible_indices().len();
@@ -104,11 +121,12 @@ pub(super) fn tick(app: &mut QuickTool, ctx: &Context) {
             let candidates = !matches!(probe.stage, 1 | 5) || rows > 1;
             let passed = covers
                 && corners
+                && single_frame
                 && hit
                 && content
                 && candidates
                 && (!expanded || client.bottom > 200);
-            probe.checks.push(serde_json::json!({"case":CASES[probe.stage],"passed":passed,"client":[client.right,client.bottom],"region":[bounds.right,bounds.bottom],"regionCoversClient":covers,"roundedBothLayers":corners,"bodyHitIsMainWindow":hit,"bodyRgb":rgb,"blur":glass.map(|g|g.blur),"candidateRows":rows}));
+            probe.checks.push(serde_json::json!({"case":CASES[probe.stage],"passed":passed,"client":[client.right,client.bottom],"region":[bounds.right,bounds.bottom],"regionCoversClient":covers,"roundedBothLayers":corners,"dwmCornerPreference":(query >= 0).then_some(preference),"bodyHitIsMainWindow":hit,"bodyRgb":rgb,"blur":glass.map(|g|g.blur),"candidateRows":rows}));
         }
         probe.stage += 1;
         probe.changed = None;

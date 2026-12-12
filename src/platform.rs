@@ -1305,10 +1305,17 @@ mod native_extra {
         unsafe {
             let hwnd = hwnd as HWND;
             let dark = dark as i32;
-            let corner = if radius > 0 { 2i32 } else { 1 };
+            // The client region defines the curve. A second DWM frame would
+            // leave its own smaller-radius border outside the glass.
+            let corner = DWMWCP_DONOTROUND;
             let material = if blur == 0 { 1i32 } else { 3 };
             let _ = DwmSetWindowAttribute(hwnd, 20, &dark as *const _ as _, 4);
-            let _ = DwmSetWindowAttribute(hwnd, 33, &corner as *const _ as _, 4);
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                &corner as *const _ as _,
+                4,
+            );
             let result = DwmSetWindowAttribute(hwnd, 38, &material as *const _ as _, 4);
             let mut rect: RECT = std::mem::zeroed();
             if GetClientRect(hwnd, &mut rect) != 0 && radius > 0 {
